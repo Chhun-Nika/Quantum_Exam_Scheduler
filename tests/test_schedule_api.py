@@ -1,0 +1,283 @@
+import json
+from pathlib import Path
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import patch
+
+from httpx import ASGITransport, AsyncClient
+
+from backend.api.schedules import MAX_BODY_BYTES
+from backend.core.case import SchedulingCase
+from backend.core.result import EligibilityReport, SolverRun
+from backend.main import app
+from backend.solvers.classical.brute_force import solve_brute_force
+from backend.solvers.classical.cp_sat import solve_cp_sat
+
+REFERENCES = Path(__file__).resolve().parents[1] / "data" / "reference_cases"
+
+
+def load_case(name: str = "feasible-case.json") -> dict:
+    case = json.loads((REFERENCES / name).read_text(encoding="utf-8"))
+    case.pop("id")
+    return case
+
+
+class ScheduleApiTest(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.client = await self.enterAsyncContext(
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver")
+        )
+
+    async def eligibility(self, case: dict) -> EligibilityReport:
+        response = await self.client.post("/api/schedules/eligibility", json={"case": case})
+        self.assertEqual(response.status_code, 200, response.text)
+        return EligibilityReport.model_validate(response.json())
+
+    async def test_eligibility_counts_local_choices_and_reports_all_methods(self) -> None:
+        case = load_case()
+        report = await self.eligibility(case)
+        self.assertEqual((report.logical_qubits, report.quantum_qubit_budget), (2, 16))
+        self.assertTrue(report.methods["cp_sat"].eligible)
+        self.assertTrue(report.methods["exact_search"].eligible)
+        for method in ("qaoa", "vqe"):
+            self.assertFalse(report.methods[method].eligible)
+            self.assertEqual(report.methods[method].reason.code, "quantum_solver_unavailable")
+
+        case["teachers"][0]["available_slot_ids"] = ["MON_09"]
+        report = await self.eligibility(case)
+        self.assertEqual(report.logical_qubits, 1)
+        self.assertTrue(report.methods["cp_sat"].eligible)
+
+    async def test_eligibility_keeps_candidate_and_qubit_limits_separate(self) -> None:
+        case = load_case()
+        exam = case["exams"][0]
+        case["exams"] = [dict(exam, id=f"E{i}", allowed_slot_ids=["MON_09"]) for i in range(16)]
+        report = await self.eligibility(case)
+        self.assertEqual(report.logical_qubits, 16)
+        self.assertEqual(report.methods["qaoa"].reason.code, "quantum_solver_unavailable")
+
+        case["exams"].append(dict(exam, id="E16", allowed_slot_ids=["MON_09"]))
+        report = await self.eligibility(case)
+        self.assertEqual(report.logical_qubits, 17)
+        self.assertTrue(report.methods["exact_search"].eligible)
+        for method in ("qaoa", "vqe"):
+            self.assertEqual(report.methods[method].reason.code, "quantum_qubit_budget_exceeded")
+
+        case["exams"] = [dict(exam, id=f"E{i}", allowed_room_ids=None) for i in range(9)]
+        report = await self.eligibility(case)
+        self.assertEqual(report.logical_qubits, 9)
+        self.assertEqual(report.methods["qaoa"].reason.code, "quantum_solver_unavailable")
+        exact = solve_brute_force(SchedulingCase.model_validate(case))
+        self.assertEqual(exact.state, "skipped")
+        self.assertEqual(exact.search_statistics.total_candidates, 4**9)
+        self.assertEqual(report.methods["exact_search"].reason.code, exact.reason.code)
+
+    async def test_invalid_case_returns_422_from_eligibility(self) -> None:
+        case = load_case()
+        case["exams"][0]["allowed_room_ids"] = ["UNKNOWN"]
+        response = await self.client.post("/api/schedules/eligibility", json={"case": case})
+        self.assertEqual(response.status_code, 422, response.text)
+
+    async def test_cp_sat_proves_reference_optimum_without_a_deadline(self) -> None:
+        with patch("backend.solvers.scheduling.solve_cp_sat", wraps=solve_cp_sat) as solver:
+            response = await self.client.post(
+                "/api/schedules/compare", json={"case": load_case(), "methods": ["cp_sat"]}
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        solver.assert_called_once()
+        self.assertEqual(len(solver.call_args.args), 1)
+        self.assertEqual(solver.call_args.kwargs, {})
+        (payload,) = response.json()["runs"]
+        run = SolverRun.model_validate(payload)
+        self.assertEqual((run.method, run.state), ("cp_sat", "completed"))
+        self.assertGreaterEqual(run.elapsed_ms, 0)
+        expected = json.loads((REFERENCES / "feasible-expected-result.json").read_text(encoding="utf-8"))
+        self.assertEqual(run.result.model_dump(exclude_none=True), expected)
+
+    async def test_valid_capacity_conflict_returns_proven_infeasibility(self) -> None:
+        response = await self.client.post("/api/schedules/compare", json={
+            "case": load_case("infeasible-capacity-case.json"), "methods": ["cp_sat"],
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        (payload,) = response.json()["runs"]
+        run = SolverRun.model_validate(payload)
+        self.assertEqual((run.state, run.result.outcome), ("completed", "infeasible_proven"))
+        self.assertIsNone(run.result.assignments)
+        self.assertIsNone(run.result.score)
+
+    async def test_bad_priorities_and_unknown_preferred_slots_stop_dispatch(self) -> None:
+        invalid_cases = []
+        for weight in (0, 11, 3.5):
+            case = load_case()
+            case["soft_objectives"]["s3"]["weight"] = weight
+            invalid_cases.append(case)
+        case = load_case()
+        case["teachers"][0]["preferred_slot_ids"] = ["UNKNOWN"]
+        invalid_cases.append(case)
+        for field, value in (("teacher_id", "UNKNOWN"), ("allowed_room_ids", ["UNKNOWN"])):
+            case = load_case()
+            case["exams"][0][field] = value
+            invalid_cases.append(case)
+        case = load_case()
+        case["teachers"][0]["preferred_slot_ids"] = ["MON_09", "MON_09"]
+        invalid_cases.append(case)
+        with patch("backend.solvers.scheduling.solve_cp_sat") as solver:
+            for case in invalid_cases:
+                response = await self.client.post(
+                    "/api/schedules/compare", json={"case": case, "methods": ["cp_sat"]}
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+        solver.assert_not_called()
+
+    async def test_comparison_uses_shared_s3_priorities_for_both_solvers(self) -> None:
+        scenarios = (
+            (["MON_09"], True, 1, 10),
+            (["MON_09", "MON_11"], True, 0, 0),
+            ([], True, 0, 0),
+            (None, True, 0, 0),
+            (["MON_09"], False, 1, 0),
+        )
+        for preferred_slots, enabled, raw, total in scenarios:
+            with self.subTest(preferred_slots=preferred_slots, enabled=enabled):
+                case = load_case()
+                case["teachers"][0]["preferred_slot_ids"] = preferred_slots
+                case["soft_objectives"] = {
+                    "s1": {"enabled": False, "weight": 1},
+                    "s2": {"enabled": False, "weight": 1},
+                    "s3": {"enabled": enabled, "weight": 10},
+                }
+                response = await self.client.post("/api/schedules/compare", json={
+                    "case": case, "methods": ["cp_sat", "exact_search"],
+                })
+                self.assertEqual(response.status_code, 200, response.text)
+                for payload in response.json()["runs"]:
+                    run = SolverRun.model_validate(payload)
+                    self.assertTrue(run.result.optimality_proven)
+                    self.assertEqual(run.result.score.components.s3.model_dump(), {
+                        "value": raw, "enabled": enabled, "weight": 10,
+                    })
+                    self.assertEqual(run.result.score.total, total)
+
+    async def test_omitted_teacher_preferences_are_accepted(self) -> None:
+        case = load_case()
+        case["teachers"][0].pop("preferred_slot_ids")
+        response = await self.client.post(
+            "/api/schedules/compare", json={"case": case, "methods": ["cp_sat", "exact_search"]}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        for payload in response.json()["runs"]:
+            run = SolverRun.model_validate(payload)
+            self.assertEqual(run.result.score.components.s3.value, 0)
+
+    async def test_comparison_runs_classical_methods_and_preserves_requested_order(self) -> None:
+        case = load_case()
+        methods = ["qaoa", "exact_search", "cp_sat", "vqe"]
+        report = await self.eligibility(case)
+        with patch("backend.solvers.scheduling.solve_brute_force", wraps=solve_brute_force) as exact:
+            with patch("backend.solvers.scheduling.solve_cp_sat", wraps=solve_cp_sat) as cp_sat:
+                response = await self.client.post("/api/schedules/compare", json={"case": case, "methods": methods})
+
+        self.assertEqual(response.status_code, 200, response.text)
+        exact.assert_called_once_with(SchedulingCase.model_validate(case))
+        cp_sat.assert_called_once_with(SchedulingCase.model_validate(case))
+        runs = [SolverRun.model_validate(item) for item in response.json()["runs"]]
+        self.assertEqual([run.method for run in runs], methods)
+        self.assertEqual(len({run.run_id for run in runs}), len(methods))
+        for run in (runs[0], runs[3]):
+            self.assertEqual(run.state, "skipped")
+            self.assertIsNone(run.elapsed_ms)
+            self.assertIsNone(run.result)
+            self.assertEqual(run.reason, report.methods[run.method].reason)
+        for run in runs[1:3]:
+            self.assertEqual(run.state, "completed")
+            self.assertTrue(run.result.optimality_proven)
+            self.assertEqual(run.result.validation.hard_violation_count, 0)
+            self.assertAlmostEqual(run.result.score.total, 2.225)
+            self.assertGreaterEqual(run.elapsed_ms, 0)
+        stats = runs[1].search_statistics
+        self.assertTrue(stats.search_completed)
+        self.assertEqual(stats.checked_candidates, stats.total_candidates)
+
+    async def test_comparison_can_serialize_a_timed_out_incumbent(self) -> None:
+        payload = load_case()
+        run = solve_cp_sat(SchedulingCase.model_validate(payload)).model_dump()
+        run["state"] = "timed_out"
+        run["reason"] = {"code": "time_limit", "message": "The search reached its time limit."}
+        run["result"]["optimality_proven"] = False
+        with patch("backend.solvers.scheduling.solve_cp_sat", return_value=SolverRun.model_validate(run)):
+            response = await self.client.post("/api/schedules/compare", json={
+                "case": payload, "methods": ["cp_sat"],
+            })
+
+        self.assertEqual(response.status_code, 200, response.text)
+        (wire_run,) = response.json()["runs"]
+        self.assertEqual(wire_run["state"], "timed_out")
+        self.assertFalse(wire_run["result"]["optimality_proven"])
+        self.assertEqual(wire_run["result"]["validation"]["hard_violation_count"], 0)
+        self.assertEqual(wire_run["result"]["score"]["total"], 2.225)
+
+    async def test_solver_failure_preserves_other_results(self) -> None:
+        with patch("backend.solvers.scheduling.solve_cp_sat", side_effect=RuntimeError("private detail")):
+            with self.assertLogs("backend.solvers.scheduling", level="ERROR"):
+                response = await self.client.post("/api/schedules/compare", json={
+                    "case": load_case(), "methods": ["cp_sat", "exact_search"],
+                })
+
+        self.assertEqual(response.status_code, 200, response.text)
+        failed, exact = (SolverRun.model_validate(item) for item in response.json()["runs"])
+        self.assertEqual((failed.state, failed.reason.code), ("failed", "solver_failed"))
+        self.assertIsNone(failed.result)
+        self.assertNotIn("private detail", failed.reason.message)
+        self.assertTrue(exact.result.optimality_proven)
+        self.assertAlmostEqual(exact.result.score.total, 2.225)
+
+    async def test_comparison_rechecks_candidate_and_qubit_limits(self) -> None:
+        case = load_case()
+        exam = case["exams"][0]
+        case["exams"] = [dict(exam, id=f"E{i}", allowed_room_ids=None) for i in range(17)]
+        report = await self.eligibility(case)
+        methods = ["exact_search", "vqe"]
+        with patch("backend.solvers.scheduling.solve_brute_force") as exact:
+            response = await self.client.post("/api/schedules/compare", json={"case": case, "methods": methods})
+
+        exact.assert_not_called()
+        self.assertEqual(response.status_code, 200, response.text)
+        runs = [SolverRun.model_validate(item) for item in response.json()["runs"]]
+        self.assertEqual([run.state for run in runs], ["skipped", "skipped"])
+        self.assertEqual([run.reason for run in runs], [report.methods[method].reason for method in methods])
+
+    async def test_invalid_method_lists_stop_dispatch(self) -> None:
+        with patch("backend.api.schedules.compare_methods") as compare:
+            for methods in ([], ["cp_sat", "cp_sat"], ["unknown"], ["cp_sat"] * 5):
+                response = await self.client.post(
+                    "/api/schedules/compare", json={"case": load_case(), "methods": methods}
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+        compare.assert_not_called()
+
+    async def test_case_size_limits_reject_before_solver_dispatch(self) -> None:
+        case = load_case()
+        exam = case["exams"][0]
+        exams = [dict(exam, id=f"E{i}") for i in range(101)]
+        many_exams = {**case, "exams": exams}
+        # Keep valid references while reaching 100 × 2 × 251 raw choices.
+        many_choices = {
+            **case,
+            "exams": exams[:100],
+            "rooms": [*case["rooms"], *({"id": f"R{i}", "capacity": 40} for i in range(3, 252))],
+        }
+        with patch("backend.api.schedules.compare_methods") as compare:
+            for invalid, expected in ((many_exams, "100 exams"), (many_choices, "50,000 raw assignments")):
+                response = await self.client.post(
+                    "/api/schedules/compare", json={"case": invalid, "methods": ["cp_sat"]}
+                )
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertIn(expected, response.json()["detail"][0]["msg"])
+        compare.assert_not_called()
+
+    async def test_oversize_chunked_body_is_rejected(self) -> None:
+        async def chunks():
+            yield b" " * MAX_BODY_BYTES
+            yield b"x"
+
+        response = await self.client.post("/api/schedules/compare", content=chunks())
+        self.assertEqual(response.status_code, 413, response.text)

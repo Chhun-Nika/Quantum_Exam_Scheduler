@@ -44,4 +44,15 @@ uv run --no-sync python -m unittest discover -s tests
 npm --prefix frontend run build
 ```
 
-The setup provides `GET /api/health` and `GET /api/cases/example`. The [project documentation](docs/README.md) covers solver integration and the comparison experiments.
+FastAPI provides `GET /api/health`, `GET /api/cases/example`, `POST /api/schedules/eligibility`, and `POST /api/schedules/compare`. For comparison, send the shared case and a `methods` array such as `["cp_sat", "exact_search"]`. Each method has its own run in the response. The [project documentation](docs/README.md) covers solver integration and the comparison experiments.
+
+## Run the classical solvers directly
+
+From the project directory, pass the same case file to each runner:
+
+```bash
+uv run --no-sync python -m experiments.run_cp_sat data/optimization-demo.json
+uv run --no-sync python -m experiments.run_brute_force data/optimization-demo.json
+```
+
+Each runner prints a JSON solver result with the timetable, score, proof status, and runtime. CP-SAT runs without a deadline by default. Use `--timeout SECONDS` to set an explicit search limit for an experiment.

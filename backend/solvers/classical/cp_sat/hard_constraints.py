@@ -2,6 +2,7 @@ from collections import defaultdict
 
 from ortools.sat.python import cp_model
 
+from backend.core.assignment_domain import allows, eligible_slot_rooms, fitting_rooms
 from backend.core.case import SchedulingCase, TimeSlot
 from backend.core.result import ExamAssignment, RunReason
 
@@ -28,19 +29,14 @@ def build_feasibility_model(
     timings = {slot.id: _slot_timing(slot) for slot in case.slots}
 
     for exam in case.exams:
-        eligible_rooms = [room for room in case.rooms if _allows(exam.allowed_room_ids, room.id)]
-        rooms_that_fit = [room for room in eligible_rooms if room.capacity >= exam.headcount]
+        rooms_that_fit = fitting_rooms(exam, case.rooms)
         teacher = teachers[exam.teacher_id]
         exam_variables: list[cp_model.IntVar] = []
 
-        for slot in case.slots:
-            if not _allows(exam.allowed_slot_ids, slot.id) or not _allows(teacher.available_slot_ids, slot.id):
-                continue
+        for slot, rooms in eligible_slot_rooms(exam, teacher, case.slots, rooms_that_fit):
             start, duration = timings[slot.id]
             slot_variables: list[cp_model.IntVar] = []
-            for room in rooms_that_fit:
-                if not _allows(room.available_slot_ids, slot.id):
-                    continue
+            for room in rooms:
                 name = f"{exam.id}/{slot.id}/{room.id}"
                 selected = model.new_bool_var(f"assign/{name}")
                 slot_variables.append(selected)
@@ -49,20 +45,19 @@ def build_feasibility_model(
                     model.new_optional_fixed_size_interval_var(start, duration, selected, f"room/{name}")
                 )
 
-            if slot_variables:
-                exam_variables.extend(slot_variables)
-                # Picking any room books this slot for the exam's teacher and groups.
-                slot_selected = model.new_bool_var(f"slot/{exam.id}/{slot.id}")
-                model.add(slot_selected == sum(slot_variables))
-                interval = model.new_optional_fixed_size_interval_var(
-                    start, duration, slot_selected, f"exam/{exam.id}/{slot.id}"
-                )
-                resource_intervals["teacher", teacher.id].append(interval)
-                for group_id in exam.student_group_ids:
-                    resource_intervals["group", group_id].append(interval)
+            exam_variables.extend(slot_variables)
+            # Picking any room books this slot for the exam's teacher and groups.
+            slot_selected = model.new_bool_var(f"slot/{exam.id}/{slot.id}")
+            model.add(slot_selected == sum(slot_variables))
+            interval = model.new_optional_fixed_size_interval_var(
+                start, duration, slot_selected, f"exam/{exam.id}/{slot.id}"
+            )
+            resource_intervals["teacher", teacher.id].append(interval)
+            for group_id in exam.student_group_ids:
+                resource_intervals["group", group_id].append(interval)
 
         if not exam_variables:
-            if eligible_rooms and not rooms_that_fit:
+            if not rooms_that_fit and any(allows(exam.allowed_room_ids, room.id) for room in case.rooms):
                 reason = RunReason(
                     code="no_eligible_room_with_sufficient_capacity",
                     message=f"No eligible room seats all {exam.headcount} students for exam {exam.id}.",
@@ -81,11 +76,6 @@ def build_feasibility_model(
         if len(intervals) > 1:
             model.add_no_overlap(intervals)
     return model, variables, None
-
-
-# An unset list allows every option. An empty list allows none.
-def _allows(allowed_ids: list[str] | None, resource_id: str) -> bool:
-    return allowed_ids is None or resource_id in allowed_ids
 
 
 # Return the start minute in the week and the duration. This keeps the same
