@@ -6,34 +6,47 @@ from time import perf_counter
 from typing import Callable
 from uuid import uuid4
 
+from backend.core.assignment_domain import allows
 from backend.core.case import SchedulingCase
 from backend.core.result import ExamAssignment, SolverRun
 from backend.core.scoring import score_soft_constraints
 from backend.core.validation import validate_timetable
 
 
-def solve_brute_force(case: SchedulingCase, *, max_candidates: int = 100_000,
+DEFAULT_MAX_CANDIDATES = 100_000
+
+
+def candidate_count(case: SchedulingCase) -> int:
+    """Count all candidates Brute Force may check before hard validation."""
+    return prod(
+        sum(allows(exam.allowed_slot_ids, slot.id) for slot in case.slots)
+        * sum(allows(exam.allowed_room_ids, room.id) for room in case.rooms)
+        for exam in case.exams
+    )
+
+
+def solve_brute_force(case: SchedulingCase, *, max_candidates: int = DEFAULT_MAX_CANDIDATES,
                       time_limit_seconds: float | None = None,
                       cancelled: Callable[[], bool] | None = None) -> SolverRun:
     """Check every candidate, or report a size limit or interrupted search."""
     if max_candidates < 1 or (time_limit_seconds is not None and time_limit_seconds < 0):
         raise ValueError("max_candidates must be positive and time_limit_seconds non-negative")
     run_id = str(uuid4())
-    # Build each exam's allowed slot-room choices before combining them.
-    choices = [
-        [ExamAssignment(exam_id=e.id, slot_id=s.id, room_id=r.id)
-         for s in case.slots for r in case.rooms
-         if (e.allowed_slot_ids is None or s.id in e.allowed_slot_ids)
-         and (e.allowed_room_ids is None or r.id in e.allowed_room_ids)]
-        for e in case.exams
-    ]
-    count = prod(len(options) for options in choices)
+    count = candidate_count(case)
     checked = feasible = 0
     if count > max_candidates:
         return SolverRun(run_id=run_id, method="exact_search", state="skipped", elapsed_ms=None,
                          result=None, reason={"code": "candidate_limit_exceeded",
                          "message": f"{count} candidates exceed the limit of {max_candidates}"},
                          search_statistics=_statistics(count, checked, feasible, False))
+
+    # Build each exam's allowed slot-room choices before combining them.
+    choices = [
+        [ExamAssignment(exam_id=e.id, slot_id=s.id, room_id=r.id)
+         for s in case.slots for r in case.rooms
+         if allows(e.allowed_slot_ids, s.id) and allows(e.allowed_room_ids, r.id)]
+        for e in case.exams
+    ]
 
     start = perf_counter()
     settings = {key: case.soft_objectives.get(key) for key in ("s1", "s2", "s3")}
