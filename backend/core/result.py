@@ -103,6 +103,9 @@ class QuantumMetrics(ContractModel):
     measurement_shots: PositiveCount | None = None
     measurement_counts: dict[Bitstring, NonnegativeCount] | None = None
     best_measured_energy: FiniteNumber | None = None
+    circuit_settings: dict[str, JsonValue] | None = None
+    optimizer_settings: dict[str, JsonValue] | None = None
+    sampling_seed: int | None = None
 
 
 class SolverResult(ContractModel):

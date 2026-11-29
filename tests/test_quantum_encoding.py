@@ -10,7 +10,7 @@ from backend.solvers.quantum.encoding import EmptyAssignmentDomain, build_one_ho
 
 
 def demo_case():
-    path = Path(__file__).resolve().parents[1] / "data" / "optimization-demo.json"
+    path = Path(__file__).resolve().parent / "data" / "tiny-optimization-case.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     # Two time choices and one room per exam: four qubits, 16 bitstrings.
     data["slots"] = data["slots"][:2]
@@ -63,7 +63,7 @@ class QuantumEncodingTest(TestCase):
             build_one_hot_encoding(case)
 
     def test_weighted_scores_with_different_days_and_disabled_objective(self):
-        path = Path(__file__).resolve().parents[1] / "data" / "optimization-demo.json"
+        path = Path(__file__).resolve().parent / "data" / "tiny-optimization-case.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         data["rooms"] = data["rooms"][:1]
         data["soft_objectives"] = {"s1": {"enabled": True, "weight": 2.5},

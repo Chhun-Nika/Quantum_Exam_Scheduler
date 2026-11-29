@@ -11,6 +11,8 @@ dependencies = [
     "fastapi>=0.115,<1",
     "ortools>=9.15,<10",
     "pydantic>=2.10,<3",
+    "qiskit>=1.4,<3",
+    "scipy>=1.13,<2",
     "uvicorn>=0.34,<1",
 ]
 
