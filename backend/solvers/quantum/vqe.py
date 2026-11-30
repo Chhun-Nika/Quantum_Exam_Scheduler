@@ -1,20 +1,23 @@
-"""Noiseless state-vector VQE using the shared scheduling Ising objective."""
+"""Qiskit VQE over the shared scheduling Ising objective."""
 
 from dataclasses import dataclass
-from math import isfinite, pi
+from math import pi
 from time import perf_counter
 from uuid import uuid4
 
 import numpy as np
 from qiskit import QuantumCircuit
+from qiskit.circuit import ParameterVector
+from qiskit.primitives import StatevectorEstimator
 from qiskit.quantum_info import Statevector
-from scipy.optimize import minimize
+from qiskit_algorithms import VQE
+from qiskit_algorithms.optimizers import COBYLA
 
 from backend.core.case import SchedulingCase
 from backend.core.result import SolverRun
 from backend.core.scoring import score_soft_constraints
 from backend.core.validation import validate_timetable
-from backend.solvers.quantum.encoding import EmptyAssignmentDomain, OneHotEncoding, build_one_hot_encoding
+from backend.solvers.quantum.encoding import EmptyAssignmentDomain, build_one_hot_encoding
 
 
 @dataclass(frozen=True)
@@ -33,38 +36,24 @@ class VQEConfig:
             raise ValueError("seed must be a non-negative integer")
 
 
-def build_vqe_circuit(qubits: int, layers: int, parameters) -> QuantumCircuit:
-    """RY layers with nearest-neighbour CX gates; parameter order is layer, qubit."""
-    if len(parameters) != qubits * (layers + 1):
-        raise ValueError("Incorrect number of circuit parameters")
+def build_vqe_ansatz(qubits: int, layers: int) -> QuantumCircuit:
+    """Create the parameterized RY/linear-CX ansatz used by Qiskit's VQE."""
+    parameters = ParameterVector("theta", qubits * (layers + 1))
     circuit = QuantumCircuit(qubits)
     for layer in range(layers + 1):
         for qubit in range(qubits):
-            circuit.ry(float(parameters[layer * qubits + qubit]), qubit)
+            circuit.ry(parameters[layer * qubits + qubit], qubit)
         if layer < layers:
             for qubit in range(qubits - 1):
                 circuit.cx(qubit, qubit + 1)
     return circuit
 
 
-def _ising_diagonal(encoding: OneHotEncoding) -> np.ndarray:
-    """Compute Qiskit's SparsePauliOp diagonal in little-endian basis order."""
-    hamiltonian, offset = encoding.to_ising()
-    basis = np.arange(1 << encoding.qubit_count, dtype=np.uint64)
-    diagonal = np.full(len(basis), offset, dtype=float)
-    # PauliList arrays are indexed by Qiskit qubit number (qubit 0 is the
-    # least-significant state-vector bit). The QUBO Hamiltonian is diagonal.
-    for pauli, coefficient in zip(hamiltonian.paulis, hamiltonian.coeffs):
-        if np.any(pauli.x):
-            raise ValueError("QUBO conversion produced a non-diagonal Hamiltonian")
-        term = np.ones(len(basis), dtype=float)
-        for qubit, has_z in enumerate(pauli.z):
-            if has_z:
-                term *= 1.0 - 2.0 * ((basis >> qubit) & 1).astype(float)
-        diagonal += float(np.real(coefficient)) * term
-    if not np.all(np.isfinite(diagonal)):
-        raise ValueError("Ising coefficients exceed the simulator's numeric range")
-    return diagonal
+def build_vqe_circuit(qubits: int, layers: int, parameters) -> QuantumCircuit:
+    """Bind numeric values to the project VQE ansatz (kept for inspection/tests)."""
+    if len(parameters) != qubits * (layers + 1):
+        raise ValueError("Incorrect number of circuit parameters")
+    return build_vqe_ansatz(qubits, layers).assign_parameters(list(map(float, parameters)))
 
 
 def solve_vqe(case: SchedulingCase, *, config: VQEConfig | None = None,
@@ -92,29 +81,33 @@ def solve_vqe(case: SchedulingCase, *, config: VQEConfig | None = None,
                                f"configured limit of {config.qubit_limit}.")})
 
     try:
-        diagonal = _ising_diagonal(encoding)
         rng = np.random.default_rng(config.seed)
         initial = rng.uniform(-pi, pi, n * (config.layers + 1))
+        hamiltonian, _ = encoding.to_ising()
+        ansatz = build_vqe_ansatz(n, config.layers)
+        callback_evaluations = 0
 
-        def objective(parameters):
-            state = Statevector.from_instruction(build_vqe_circuit(n, config.layers, parameters))
-            return float(np.dot(state.probabilities(), diagonal))
+        def callback(*_):
+            nonlocal callback_evaluations
+            callback_evaluations += 1
 
-        optimized = minimize(objective, initial, method="COBYLA", options={"maxiter": config.max_evaluations})
-        if not np.all(np.isfinite(optimized.x)) or not isfinite(float(optimized.fun)):
-            raise ValueError("Optimizer returned non-finite values")
-        circuit = build_vqe_circuit(n, config.layers, optimized.x)
-        probabilities = Statevector.from_instruction(circuit).probabilities()
-        samples = rng.choice(len(probabilities), size=config.shots, p=probabilities / probabilities.sum())
+        optimized = VQE(
+            StatevectorEstimator(seed=config.seed), ansatz, COBYLA(maxiter=config.max_evaluations),
+            initial_point=initial, callback=callback,
+        ).compute_minimum_eigenvalue(hamiltonian)
+        final_parameters = np.asarray(optimized.optimal_point, dtype=float)
+        if not np.all(np.isfinite(final_parameters)) or not np.isfinite(float(optimized.optimal_value)):
+            raise ValueError("Qiskit VQE returned non-finite values")
+        circuit = ansatz.assign_parameters(final_parameters)
+        state = Statevector.from_instruction(circuit)
+        state.seed(config.seed)
+        samples = state.sample_counts(config.shots)
     except (ValueError, OverflowError, MemoryError) as error:
         return run("failed", reason={"code": "vqe_simulation_failed", "message": str(error) or type(error).__name__})
 
     # Qiskit's integer index uses qubit 0 as the least significant bit; store
     # strings in the encoder's mapping order (qubit 0 first).
-    counts = {}
-    for index in samples:
-        key = "".join(str((int(index) >> i) & 1) for i in range(n))
-        counts[key] = counts.get(key, 0) + 1
+    counts = {bitstring[::-1]: int(count) for bitstring, count in samples.items()}
     settings = case.soft_objectives
     weights = {name: (settings[name].weight if settings[name].enabled else 0.0)
                if name in settings else 1.0 for name in ("s1", "s2", "s3")}
@@ -136,14 +129,15 @@ def solve_vqe(case: SchedulingCase, *, config: VQEConfig | None = None,
                "auxiliary_variables": encoding.auxiliary_variable_count,
                "hard_penalty": encoding.hard_penalty, "soft_objective_upper_bound": encoding.soft_upper_bound,
                "ising_offset": encoding.ising_offset, "circuit_depth": circuit.depth(),
-               "optimizer_iterations": int(optimized.nfev), "measurement_shots": config.shots,
+               "optimizer_iterations": callback_evaluations, "measurement_shots": config.shots,
                "measurement_counts": counts, "best_measured_energy": float(min(encoding.energy(tuple(map(int, k))) for k in counts)),
                "circuit_settings": {"ansatz": "ry_linear_cx", "layers": config.layers,
-                                    "initial_parameters": initial.tolist(), "final_parameters": optimized.x.tolist(),
+                                    "initial_parameters": initial.tolist(), "final_parameters": final_parameters.tolist(),
                                     "bit_order": "mapping_index_0_first"},
                "optimizer_settings": {"method": "COBYLA", "max_evaluations": config.max_evaluations,
-                                      "success": bool(optimized.success), "message": str(optimized.message),
-                                      "final_expected_energy": float(optimized.fun), "qubit_limit": config.qubit_limit},
+                                      "success": True, "message": "Qiskit VQE completed",
+                                      "final_expected_energy": float(optimized.optimal_value + encoding.ising_offset),
+                                      "qubit_limit": config.qubit_limit},
                "sampling_seed": config.seed}
     if best is None:
         return run("completed", {"outcome": "no_feasible_found", "quantum": metrics})

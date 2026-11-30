@@ -6,19 +6,21 @@ from qiskit.quantum_info import Statevector
 
 from backend.core.validation import validate_timetable
 from backend.solvers.quantum.encoding import build_one_hot_encoding
-from backend.solvers.quantum.vqe import VQEConfig, _ising_diagonal, build_vqe_circuit, solve_vqe
+from backend.solvers.quantum.vqe import VQEConfig, build_vqe_circuit, solve_vqe
 from tests.test_quantum_encoding import demo_case
 
 
 class VQETest(TestCase):
-    def test_diagonal_uses_shared_ising_and_qiskit_bit_order(self):
+    def test_qiskit_hamiltonian_uses_shared_ising_and_bit_order(self):
         encoding = build_one_hot_encoding(demo_case())
-        diagonal = _ising_diagonal(encoding)
+        hamiltonian, offset = encoding.to_ising()
         for bits in product((0, 1), repeat=encoding.qubit_count):
             index = sum(bit << i for i, bit in enumerate(bits))
-            self.assertAlmostEqual(diagonal[index], float(encoding.energy(bits)))
+            self.assertAlmostEqual(float(np.real(hamiltonian.to_matrix()[index, index])) + offset,
+                                   float(encoding.energy(bits)))
         state = Statevector.from_instruction(build_vqe_circuit(4, 1, [0] * 8))
-        self.assertAlmostEqual(float(np.dot(state.probabilities(), diagonal)), float(encoding.energy((0, 0, 0, 0))))
+        self.assertAlmostEqual(float(np.real(state.expectation_value(hamiltonian))) + offset,
+                               float(encoding.energy((0, 0, 0, 0))))
 
     def test_sampling_is_reproducible_and_returns_valid_timetable(self):
         case = demo_case()
