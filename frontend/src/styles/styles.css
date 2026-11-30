@@ -12,7 +12,7 @@
   color: #10201a;
   background: #f6f7f5;
   font-synthesis: none;
-  --sidebar: #10261f;
+  --sidebar: #f1f4f1;
   --primary: #12392e;
   --accent: #2fb67c;
   --link: #176746;
@@ -79,7 +79,8 @@ summary::marker { content: ""; }
   padding: 28px 18px 20px;
   overflow-y: auto;
   background: var(--sidebar);
-  color: #f5fff9;
+  border-right: 1px solid #e3e8e4;
+  color: #1c2b25;
 }
 .sidebar-brand { display: flex; align-items: center; gap: 12px; }
 .brand-icon, .icon-chip {
@@ -92,13 +93,13 @@ summary::marker { content: ""; }
   background: var(--green-tint);
   color: #176746;
 }
-.brand-icon { width: 49px; height: 49px; background: #d0f1dd; color: #174c37; border-radius: 14px; }
+.brand-icon { width: 49px; height: 49px; background: #1b5e45; color: #fff; border-radius: 14px; }
 .sidebar-brand strong { display: block; font-size: 24px; letter-spacing: -.035em; line-height: 1.17; }
-.sidebar-brand div > span { display: block; color: #abc5b7; font-size: 12px; }
+.sidebar-brand div > span { display: block; color: #6b7a72; font-size: 12px; }
 .sidebar nav { margin-top: 52px; }
 .sidebar-eyebrow {
   margin: 0 0 12px 9px;
-  color: #abc5b7;
+  color: #6b7a72;
   text-transform: uppercase;
   font-size: 11px;
   font-weight: 650;
@@ -108,33 +109,39 @@ summary::marker { content: ""; }
   display: flex;
   gap: 12px;
   align-items: center;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
   width: 100%;
-  min-height: 69px;
-  padding: 11px 10px;
+  min-height: 0;
+  padding: 12px 14px;
   border: 0;
-  border-left: 3px solid transparent;
-  border-radius: 12px;
+  border-radius: 14px;
   text-align: left;
   background: transparent;
+  transition: background-color 150ms ease;
 }
 .workflow-step > span:last-child { display: grid; gap: 2px; }
-.workflow-step > span > span { color: #b0c8bb; font-size: 12px; }
-.workflow-step.workflow-active { border-left-color: #72d7a8; background: #1d4033; }
-.workflow-step:not(:disabled):hover { background: #244735; }
-.workflow-step:focus-visible, .sidebar .button:focus-visible { outline-color: #88dfb4; }
+.workflow-step strong { font-weight: 500; }
+.workflow-step > span > span { color: #6b7a72; font-size: 12px; }
+.workflow-step:hover { background: rgba(0, 0, 0, .04); }
+.workflow-step.workflow-active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(20, 40, 30, .08);
+}
+.workflow-step.workflow-active strong { font-weight: 650; }
+.workflow-step:focus-visible, .sidebar .button:focus-visible { outline-color: #6b7a72; }
 .step-number {
   display: grid;
-  flex-basis: 33px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
   place-items: center;
-  aspect-ratio: 1;
-  border: 1px solid #608173;
+  border: 1.5px solid #c5cfc9;
   border-radius: 50%;
-  color: #cce1d5;
+  background: transparent;
+  color: #6b7a72;
   font-weight: 650;
 }
-.workflow-active .step-number { background: #a5e3bf; border-color: #a5e3bf; color: var(--sidebar); }
+.workflow-active .step-number { background: #1b5e45; border: 0; color: #fff; }
 .teacher-avatar {
   display: grid;
   width: 36px;
@@ -472,8 +479,8 @@ input.directory-name:hover, input.directory-name:focus { background: var(--neste
 }
 @media (max-width: 900px) {
   .sidebar { position: static; width: 100%; padding: 12px 16px; }
-  .sidebar-menu.button { color: #d9ede2; display: grid; place-items: center; margin-left: auto; }
-  .sidebar-menu.button:hover { color: var(--link); }
+  .sidebar-menu.button { color: #1c2b25; display: grid; place-items: center; margin-left: auto; }
+  .sidebar-menu.button:hover { color: #1c2b25; }
   .sidebar:not(.sidebar-open) nav { display: none; }
   .sidebar nav { margin-top: 18px; }
   .workspace { margin-left: 0; }
