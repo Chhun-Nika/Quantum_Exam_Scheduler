@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import type { ExamDate, Room, Slot } from './configure-model'
-import { dayName, formatDate, newId, nextDate, positive } from './configure-model'
-import { Button, Icon } from './ui'
+import { Button, Icon } from '@/components/ui'
+import { dayName, formatDate, newId, nextDate, positive } from '@/lib/configure-model'
+import type { ExamDate, Room, Slot } from '@/models/scheduling'
 
 export function RoomRow({ room, index, onChange, onDelete }: {
   room: Room; index: number; onChange: (changes: Partial<Room>) => void; onDelete: () => void

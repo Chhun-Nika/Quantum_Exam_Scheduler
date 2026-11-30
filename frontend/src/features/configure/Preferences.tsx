@@ -1,7 +1,7 @@
-import type { ExamDate, Objective, Preference, Teacher } from './configure-model'
-import { dayName } from './configure-model'
-import { Button, Icon, Slider, Toggle } from './ui'
-import type { IconName } from './ui'
+import { Button, Icon, Slider, Toggle } from '@/components/ui'
+import type { IconName } from '@/components/ui'
+import { dayName } from '@/lib/configure-model'
+import type { ExamDate, Objective, Preference, Teacher } from '@/models/scheduling'
 
 const objectives: { key: Objective; title: string; description: string; icon: IconName }[] = [
   { key: 's1', title: 'Spread exams', description: 'Prefer exams for the same student group on different days.', icon: 'calendar' },

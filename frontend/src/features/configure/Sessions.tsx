@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Draft, Group, Session, Subject, Teacher } from './configure-model'
-import { newId, positive } from './configure-model'
-import { Button, Dropdown, Icon } from './ui'
+import { Button, Dropdown, Icon } from '@/components/ui'
+import { newId, positive } from '@/lib/configure-model'
+import type { Draft, Group, Session, Subject, Teacher } from '@/models/scheduling'
 
 type Update = (transform: (draft: Draft) => Draft) => void
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()

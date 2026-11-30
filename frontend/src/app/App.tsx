@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from 'react'
+import { Workspace } from '@/components/layout/Workspace'
+import { ConfigurePage } from '@/features/configure/ConfigurePage'
+import { GeneratePage } from '@/features/generate/GeneratePage'
+import { exampleDraft, storageKey, validate } from '@/lib/configure-model'
+import type { EligibilityReport } from '@/models/results'
+import type { Draft } from '@/models/scheduling'
+import { checkEligibility } from '@/services/api'
+
+function readDraft(): Draft {
+  try {
+    const saved = localStorage.getItem(storageKey)
+    if (saved) return JSON.parse(saved) as Draft
+  } catch {
+    return exampleDraft()
+  }
+  return exampleDraft()
+}
+
+export function App() {
+  const [draft, setDraft] = useState(readDraft)
+  const [storageUnavailable, setStorageUnavailable] = useState(false)
+  const [report, setReport] = useState<EligibilityReport>()
+  const [checking, setChecking] = useState(false)
+  const [error, setError] = useState('')
+  const eligibilityRequest = useRef<AbortController | null>(null)
+  const state = validate(draft)
+  const stage = report ? 'Generate' : 'Configure'
+
+  useEffect(() => {
+    const persist = () => {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(draft))
+        return true
+      } catch {
+        return false
+      }
+    }
+    const timer = window.setTimeout(() => setStorageUnavailable(!persist()), 500)
+    const saveBeforeLeaving = () => { persist() }
+    window.addEventListener('pagehide', saveBeforeLeaving)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pagehide', saveBeforeLeaving)
+    }
+  }, [draft])
+
+  useEffect(() => () => eligibilityRequest.current?.abort(), [])
+
+  function update(transform: (current: Draft) => Draft) {
+    eligibilityRequest.current?.abort()
+    eligibilityRequest.current = null
+    setChecking(false)
+    setError('')
+    setDraft(transform)
+  }
+
+  async function continueToGenerate() {
+    if (!state.ready || eligibilityRequest.current) return
+    const controller = new AbortController()
+    eligibilityRequest.current = controller
+    setChecking(true)
+    setError('')
+    try {
+      const eligibility = await checkEligibility(draft, controller.signal)
+      if (!controller.signal.aborted) {
+        setReport(eligibility)
+        window.scrollTo({ top: 0 })
+      }
+    } catch (failure) {
+      if (!controller.signal.aborted) {
+        setError(failure instanceof TypeError ? 'Could not reach the scheduling API. Try again.' :
+          failure instanceof Error ? failure.message : 'Could not check solver availability.')
+      }
+    } finally {
+      if (eligibilityRequest.current === controller) {
+        eligibilityRequest.current = null
+        setChecking(false)
+      }
+    }
+  }
+
+  const showConfigure = () => { setReport(undefined); window.scrollTo({ top: 0 }) }
+  return <Workspace stage={stage} onConfigure={showConfigure}>
+    {report
+      ? <GeneratePage report={report} onBack={showConfigure} />
+      : <ConfigurePage draft={draft} state={state} storageUnavailable={storageUnavailable}
+          pending={checking} error={error} update={update} onContinue={() => void continueToGenerate()} />}
+  </Workspace>
+}

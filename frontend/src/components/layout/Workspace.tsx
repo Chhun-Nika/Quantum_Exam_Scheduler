@@ -1,15 +1,25 @@
 import { useState } from 'react'
-import type { Draft } from './configure-model'
-import { validate } from './configure-model'
-import { Button, Icon } from './ui'
-import type { IconName } from './ui'
+import type { ReactNode } from 'react'
+import { Button, Icon } from '@/components/ui'
+import type { IconName } from '@/components/ui'
+import type { ValidationState } from '@/lib/configure-model'
+import type { Draft } from '@/models/scheduling'
 
-export type Stage = 'Configure' | 'Generate'
+export type Stage = 'Configure' | 'Generate' | 'Results'
 const steps = [
   { title: 'Configure', description: 'Scenario & constraints' },
   { title: 'Generate', description: 'Select & run solvers' },
   { title: 'Results', description: 'Compare outcomes' },
 ] as const
+
+export function Workspace({ stage, onConfigure, children }: {
+  stage: Stage; onConfigure: () => void; children: ReactNode
+}) {
+  return <div className="app-shell">
+    <Sidebar stage={stage} onConfigure={onConfigure} />
+    <div className="workspace"><main className="workspace-content">{children}</main></div>
+  </div>
+}
 
 export function Sidebar({ stage, onConfigure }: { stage: Stage; onConfigure: () => void }) {
   const [open, setOpen] = useState(false)
@@ -34,7 +44,7 @@ export function Sidebar({ stage, onConfigure }: { stage: Stage; onConfigure: () 
 }
 
 export function SummaryPanel({ draft, state, pending, error, onContinue }: {
-  draft: Draft; state: ReturnType<typeof validate>; pending: boolean; error: string; onContinue: () => void
+  draft: Draft; state: ValidationState; pending: boolean; error: string; onContinue: () => void
 }) {
   const stats: { label: string; count: number; icon: IconName }[] = [
     { label: 'Student groups', count: draft.groups.length, icon: 'users' },
