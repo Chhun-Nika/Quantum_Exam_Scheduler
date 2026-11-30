@@ -48,15 +48,20 @@ def build_vqe_circuit(qubits: int, layers: int, parameters) -> QuantumCircuit:
 
 
 def _ising_diagonal(encoding: OneHotEncoding) -> np.ndarray:
-    """Compute H's diagonal in Qiskit's little-endian state-vector order."""
-    model = encoding.to_ising()
+    """Compute Qiskit's SparsePauliOp diagonal in little-endian basis order."""
+    hamiltonian, offset = encoding.to_ising()
     basis = np.arange(1 << encoding.qubit_count, dtype=np.uint64)
-    diagonal = np.full(len(basis), float(model.offset), dtype=float)
-    spins = [1.0 - 2.0 * ((basis >> i) & 1).astype(float) for i in range(encoding.qubit_count)]
-    for i, value in model.linear.items():
-        diagonal += float(value) * spins[i]
-    for (i, j), value in model.quadratic.items():
-        diagonal += float(value) * spins[i] * spins[j]
+    diagonal = np.full(len(basis), offset, dtype=float)
+    # PauliList arrays are indexed by Qiskit qubit number (qubit 0 is the
+    # least-significant state-vector bit). The QUBO Hamiltonian is diagonal.
+    for pauli, coefficient in zip(hamiltonian.paulis, hamiltonian.coeffs):
+        if np.any(pauli.x):
+            raise ValueError("QUBO conversion produced a non-diagonal Hamiltonian")
+        term = np.ones(len(basis), dtype=float)
+        for qubit, has_z in enumerate(pauli.z):
+            if has_z:
+                term *= 1.0 - 2.0 * ((basis >> qubit) & 1).astype(float)
+        diagonal += float(np.real(coefficient)) * term
     if not np.all(np.isfinite(diagonal)):
         raise ValueError("Ising coefficients exceed the simulator's numeric range")
     return diagonal
@@ -82,7 +87,9 @@ def solve_vqe(case: SchedulingCase, *, config: VQEConfig | None = None,
     n = encoding.qubit_count
     if not encoding.within_qubit_limit(config.qubit_limit):
         return run("skipped", reason={"code": "quantum_qubit_budget_exceeded",
-                   "message": f"{n} logical qubits exceed the configured limit of {config.qubit_limit}."})
+                   "message": (f"{n} QUBO variables ({encoding.original_variable_count} assignment variables "
+                               f"and {encoding.auxiliary_variable_count} auxiliary variables) exceed the "
+                               f"configured limit of {config.qubit_limit}.")})
 
     try:
         diagonal = _ising_diagonal(encoding)
@@ -123,7 +130,12 @@ def solve_vqe(case: SchedulingCase, *, config: VQEConfig | None = None,
         if best is None or score.weighted_total < best[0].weighted_total:
             best = score, decoded.assignments, validation
 
-    metrics = {"simulator": "qiskit_statevector", "logical_qubits": n, "circuit_depth": circuit.depth(),
+    metrics = {"simulator": "qiskit_statevector", "logical_qubits": n,
+               "original_assignment_variables": encoding.original_variable_count,
+               "qubo_variables": encoding.qubo.get_num_vars(),
+               "auxiliary_variables": encoding.auxiliary_variable_count,
+               "hard_penalty": encoding.hard_penalty, "soft_objective_upper_bound": encoding.soft_upper_bound,
+               "ising_offset": encoding.ising_offset, "circuit_depth": circuit.depth(),
                "optimizer_iterations": int(optimized.nfev), "measurement_shots": config.shots,
                "measurement_counts": counts, "best_measured_energy": float(min(encoding.energy(tuple(map(int, k))) for k in counts)),
                "circuit_settings": {"ansatz": "ry_linear_cx", "layers": config.layers,
