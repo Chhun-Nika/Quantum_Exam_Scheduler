@@ -1,5 +1,4 @@
 import type { Draft } from '@/models/scheduling'
-import { dayName } from './dates'
 
 export function toCase(draft: Draft) {
   return {
@@ -9,6 +8,8 @@ export function toCase(draft: Draft) {
       student_group_ids: [session.groupId],
       teacher_id: session.teacherId,
       headcount: draft.groups.find(group => group.id === session.groupId)?.students ?? 0,
+      allowed_room_ids: session.allowedRoomIds,
+      allowed_slot_ids: session.allowedSlotIds,
     }))),
     student_groups: draft.groups.map(group => ({
       id: group.id, name: group.name.trim(), student_count: group.students,
@@ -21,13 +22,16 @@ export function toCase(draft: Draft) {
     })),
     rooms: draft.rooms.map(room => ({
       id: room.id, name: room.name.trim(), capacity: room.capacity,
+      available_slot_ids: room.availableSlotIds,
     })),
-    slots: draft.dates.flatMap(date => date.slots.map(slot => ({
-      id: slot.id,
-      day: dayName(date.date),
-      start_time: slot.start,
-      end_time: slot.end,
+    slots: draft.availability.flatMap(item => item.timeslots.map(timeslot => ({
+      id: timeslot.id,
+      day: item.day,
+      start_time: timeslot.start,
+      end_time: timeslot.end,
     }))),
-    soft_objectives: draft.preferences,
+    soft_objectives: Object.fromEntries(
+      Object.entries(draft.preferences).filter(([, preference]) => preference.enabled),
+    ),
   }
 }

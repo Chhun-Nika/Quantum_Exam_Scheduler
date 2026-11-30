@@ -1,0 +1,35 @@
+import type { Draft } from '@/models/scheduling'
+
+export const V1_LIMITS = {
+  subjects: 4,
+  groups: 4,
+  sessions: 4,
+  teachers: 4,
+  rooms: 2,
+  days: 2,
+  timeslotsPerDay: 2,
+  totalTimeslots: 4,
+  groupsPerSession: 4,
+  studentsPerGroup: 200,
+  roomCapacity: 200,
+  softConstraints: 3,
+  weight: 10,
+  quantumQubits: 16,
+} as const
+
+export function estimateLogicalQubits(draft: Draft) {
+  const timeslots = draft.availability.flatMap(item => item.timeslots)
+  return draft.subjects.flatMap(subject => subject.sessions).reduce((total, session) => {
+    const students = draft.groups.find(group => group.id === session.groupId)?.students ?? 0
+    const teacher = draft.teachers.find(item => item.id === session.teacherId)
+    const eligibleAssignments = timeslots.reduce((count, timeslot) => {
+      const slotAllowed = (session.allowedSlotIds == null || session.allowedSlotIds.includes(timeslot.id)) &&
+        (teacher?.availableSlotIds == null || teacher.availableSlotIds.includes(timeslot.id))
+      if (!slotAllowed) return count
+      return count + draft.rooms.filter(room => room.capacity >= students &&
+        (session.allowedRoomIds == null || session.allowedRoomIds.includes(room.id)) &&
+        (room.availableSlotIds == null || room.availableSlotIds.includes(timeslot.id))).length
+    }, 0)
+    return total + eligibleAssignments
+  }, 0)
+}

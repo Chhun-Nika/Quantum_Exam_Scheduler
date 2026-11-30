@@ -1,11 +1,12 @@
-import { SectionCard } from '@/components/ui'
+import { LimitBadge, SectionCard } from '@/components/ui'
 import { SummaryPanel } from './components/SummaryPanel'
-import { withDates } from './utils/draft'
+import { withAvailability } from './utils/draft'
 import type { ValidationState } from './utils/validation'
 import type { Draft } from '@/models/scheduling'
 import { PreferencesEditor } from './components/Preferences'
 import { AvailabilityEditor, RoomsEditor } from './components/Resources'
 import { Directory, SessionsEditor } from './components/Sessions'
+import { V1_LIMITS } from './utils/limits'
 
 type UpdateDraft = (transform: (current: Draft) => Draft) => void
 
@@ -18,6 +19,7 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
   update: UpdateDraft
   onContinue: () => void
 }) {
+  const activePreferences = Object.values(draft.preferences).filter(preference => preference.enabled).length
   return <>
     <header className="page-heading">
       <h1>Configure scheduling problem</h1>
@@ -31,22 +33,37 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
           <Directory draft={draft} update={update} />
         </SectionCard>
         <SectionCard icon="book" title="Examination sessions"
-          description="Add subjects, then define each student group and assigned teacher.">
+          description="Add subjects, then define each student group and assigned teacher."
+          limits={<>
+            <LimitBadge current={draft.subjects.length} maximum={V1_LIMITS.subjects} label="subjects" />
+            <LimitBadge current={state.sessions} maximum={V1_LIMITS.sessions} label="sessions" />
+          </>}>
           <SessionsEditor draft={draft} update={update} valid={state.exams} />
         </SectionCard>
         <SectionCard icon="building" title="Rooms"
-          description="Add rooms available for examinations and their seating capacities.">
+          description="Add rooms available for examinations and their seating capacities."
+          limits={<>
+            <LimitBadge current={draft.rooms.length} maximum={V1_LIMITS.rooms} label="rooms" />
+          </>}>
           <RoomsEditor rooms={draft.rooms} valid={state.rooms}
-            onChange={rooms => update(previous => ({ ...previous, rooms }))} />
+            onChange={rooms => update(previous => rooms.length <= V1_LIMITS.rooms
+              ? { ...previous, rooms } : previous)} />
         </SectionCard>
         <SectionCard icon="calendar" title="Schedule availability"
-          description="Choose examination dates and the timeslots available on each date.">
-          <AvailabilityEditor dates={draft.dates} validDates={state.dates} validSlots={state.slots}
-            onChange={dates => update(previous => withDates(previous, dates))} />
+          description="Choose the days of the week and the timeslots available on each day."
+          limits={<>
+            <LimitBadge current={draft.availability.length} maximum={V1_LIMITS.days} label="days" />
+            <LimitBadge current={state.slotsTotal} maximum={V1_LIMITS.totalTimeslots} label="timeslots" />
+          </>}>
+          <AvailabilityEditor availability={draft.availability} validDays={state.days} validSlots={state.slots}
+            onChange={availability => update(previous => availability.length <= V1_LIMITS.days &&
+              availability.every(item => item.timeslots.length <= V1_LIMITS.timeslotsPerDay)
+              ? withAvailability(previous, availability) : previous)} />
         </SectionCard>
         <SectionCard icon="sliders" title="Optimization preferences"
-          description="Optional goals improve schedule quality but never override hard constraints.">
-          <PreferencesEditor preferences={draft.preferences} dates={draft.dates} teachers={draft.teachers}
+          description="Optional goals improve schedule quality but never override hard constraints."
+          limits={<span className="preference-active-pill">{activePreferences} of 3 active</span>}>
+          <PreferencesEditor preferences={draft.preferences} availability={draft.availability} teachers={draft.teachers}
             onChange={(key, preference) => update(previous => ({
               ...previous, preferences: { ...previous.preferences, [key]: preference },
             }))}

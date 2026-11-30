@@ -1,6 +1,6 @@
 import type { Draft } from '@/models/scheduling'
 
-export const storageKey = 'qsched-configure-v1'
+export const storageKey = 'qsched-configure-v3'
 
 export function exampleDraft(): Draft {
   return {
@@ -17,8 +17,8 @@ export function exampleDraft(): Draft {
       ] },
     ],
     teachers: [
-      { id: 'T1', name: 'Dr. Sok', preferredSlotIds: ['D1_AM', 'D2_PM'], availableSlotIds: null },
-      { id: 'T2', name: 'Ms. Chea', preferredSlotIds: ['D1_PM'], availableSlotIds: null },
+      { id: 'T1', name: 'Dr. Sok', preferredSlotIds: ['MON_09', 'TUE_13'], availableSlotIds: null },
+      { id: 'T2', name: 'Ms. Chea', preferredSlotIds: ['MON_13'], availableSlotIds: null },
       { id: 'T3', name: 'Prof. A. Malik', preferredSlotIds: [], availableSlotIds: null },
       { id: 'T4', name: 'Dr. Rivera', preferredSlotIds: [], availableSlotIds: null },
     ],
@@ -28,19 +28,21 @@ export function exampleDraft(): Draft {
     rooms: [
       { id: 'R1', name: 'Hall A', capacity: 60 },
       { id: 'R2', name: 'Room 104', capacity: 40 },
-      { id: 'R3', name: 'Lab 2', capacity: 48 },
     ],
-    dates: ['2025-05-12', '2025-05-13', '2025-05-14'].map((date, index) => ({
-      id: 'D' + (index + 1), date,
-      slots: [
-        { id: 'D' + (index + 1) + '_AM', start: '09:00', end: '11:00' },
-        { id: 'D' + (index + 1) + '_PM', start: '13:00', end: '15:00' },
-      ],
-    })),
+    availability: [
+      { day: 'mon', timeslots: [
+        { id: 'MON_09', start: '09:00', end: '11:00' },
+        { id: 'MON_13', start: '13:00', end: '15:00' },
+      ] },
+      { day: 'tue', timeslots: [
+        { id: 'TUE_09', start: '09:00', end: '11:00' },
+        { id: 'TUE_13', start: '13:00', end: '15:00' },
+      ] },
+    ],
     preferences: {
-      s1: { enabled: true, weight: 6 },
+      s1: { enabled: true, weight: 5 },
       s2: { enabled: true, weight: 5 },
-      s3: { enabled: true, weight: 7 },
+      s3: { enabled: true, weight: 5 },
     },
   }
 }

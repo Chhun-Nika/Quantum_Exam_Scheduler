@@ -1,12 +1,12 @@
-import type { Draft, ExamDate } from '@/models/scheduling'
+import type { AvailabilityDay, Draft } from '@/models/scheduling'
 
 export const newId = () => crypto.randomUUID()
 
-export function withDates(draft: Draft, dates: ExamDate[]): Draft {
-  const ids = new Set(dates.flatMap(date => date.slots.map(slot => slot.id)))
+export function withAvailability(draft: Draft, availability: AvailabilityDay[]): Draft {
+  const ids = new Set(availability.flatMap(item => item.timeslots.map(timeslot => timeslot.id)))
   return {
     ...draft,
-    dates,
+    availability,
     teachers: draft.teachers.map(teacher => ({
       ...teacher,
       preferredSlotIds: teacher.preferredSlotIds.filter(id => ids.has(id)),

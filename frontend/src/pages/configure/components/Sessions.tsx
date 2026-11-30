@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Dropdown, Icon } from '@/components/ui'
+import { Button, Dropdown, Icon, LimitBadge } from '@/components/ui'
 import { newId } from '../utils/draft'
-import { positive } from '../utils/validation'
+import { V1_LIMITS } from '../utils/limits'
+import { boundedPositive } from '../utils/validation'
 import type { Draft, Group, Session, Subject, Teacher } from '@/models/scheduling'
 
 type Update = (transform: (draft: Draft) => Draft) => void
@@ -12,6 +13,7 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
   const [teacherName, setTeacherName] = useState('')
   const [groupName, setGroupName] = useState('')
   const [groupStudents, setGroupStudents] = useState(0)
+  const [groupStudentsTouched, setGroupStudentsTouched] = useState(false)
   const editTeacher = (id: string, changes: Partial<Teacher>) => update(previous => ({
     ...previous, teachers: previous.teachers.map(item => item.id === id ? { ...item, ...changes } : item),
   }))
@@ -23,7 +25,10 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
       <section className="directory-panel">
         <header className="directory-panel-heading">
           <div><h3>Teachers</h3><p>Available for every examination session</p></div>
-          <span className="icon-chip"><Icon name="users" size={20} /></span>
+          <div className="directory-panel-meta">
+            <LimitBadge current={draft.teachers.length} maximum={V1_LIMITS.teachers} label="teachers" />
+            <span className="icon-chip"><Icon name="users" size={20} /></span>
+          </div>
         </header>
         <div className="directory-items">
           {!draft.teachers.length && <div className="directory-empty" role="status">
@@ -46,10 +51,13 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
         <div className="directory-add-row">
           <input aria-label="New teacher name" placeholder="e.g. Dr. Lina Kim" value={teacherName}
             onChange={event => setTeacherName(event.target.value)} />
-          <Button variant="primary" aria-label="Add teacher" disabled={!teacherName.trim()} onClick={() => {
-            update(previous => ({ ...previous, teachers: [...previous.teachers,
-              { id: newId(), name: teacherName.trim(), preferredSlotIds: [], availableSlotIds: null },
-            ] }))
+          <Button variant="primary" aria-label="Add teacher"
+            disabled={draft.teachers.length >= V1_LIMITS.teachers || !teacherName.trim()} onClick={() => {
+            update(previous => previous.teachers.length >= V1_LIMITS.teachers ? previous : ({
+              ...previous, teachers: [...previous.teachers,
+                { id: newId(), name: teacherName.trim(), preferredSlotIds: [], availableSlotIds: null },
+              ],
+            }))
             setTeacherName('')
           }}><Icon name="plus" /> Add</Button>
         </div>
@@ -57,7 +65,10 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
       <section className="directory-panel group-directory-panel">
         <header className="directory-panel-heading">
           <div><h3>Student groups</h3><p>Reusable cohorts across subjects</p></div>
-          <span className="icon-chip"><Icon name="grid" size={20} /></span>
+          <div className="directory-panel-meta">
+            <LimitBadge current={draft.groups.length} maximum={V1_LIMITS.groups} label="groups" />
+            <span className="icon-chip"><Icon name="grid" size={20} /></span>
+          </div>
         </header>
         <div className="directory-items">
           {!draft.groups.length && <div className="directory-empty" role="status">
@@ -68,8 +79,12 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
             <span className="directory-avatar" aria-hidden="true">{initials(group.name) || '?'}</span>
             <input className="directory-name" aria-label={`Group ${i + 1} name`} value={group.name}
               onChange={event => editGroup(group.id, { name: event.target.value })} />
-            <label className="directory-size"><input aria-label={`Group ${i + 1} size`} type="number" step={1} min={1}
-              value={group.students || ''} onChange={event => editGroup(group.id, { students: Number(event.target.value) })} /><span>students</span></label>
+            <label className="directory-size"><input aria-label={`Group ${i + 1} size`} type="number"
+              inputMode="numeric" step={1} min={1} max={V1_LIMITS.studentsPerGroup}
+              aria-invalid={!boundedPositive(group.students, V1_LIMITS.studentsPerGroup)} value={group.students || ''}
+              onChange={event => editGroup(group.id, { students: Number(event.target.value) })} />
+              <span>students</span>
+            </label>
             <Button variant="icon" aria-label={`Remove ${group.name || `group ${i + 1}`}`} onClick={() => update(previous => ({
               ...previous,
               groups: previous.groups.filter(item => item.id !== group.id),
@@ -81,16 +96,24 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
           </div>)}
         </div>
         <div className="directory-add-row group-add-row">
-          <input aria-label="New student group name" placeholder="e.g. Year 2 · C" value={groupName}
+          <input aria-label="New student group name" placeholder="e.g. Group 1" value={groupName}
             onChange={event => setGroupName(event.target.value)} />
-          <input aria-label="New student group size" type="number" min={1} step={1} placeholder="Students"
-            value={groupStudents || ''} onChange={event => setGroupStudents(Number(event.target.value))} />
-          <Button variant="primary" aria-label="Add student group" disabled={!groupName.trim() || !positive(groupStudents)} onClick={() => {
-            update(previous => ({ ...previous, groups: [...previous.groups,
-              { id: newId(), name: groupName.trim(), students: groupStudents },
-            ] }))
+          <label className="group-size-field">
+            <input aria-label="New student group size" type="number" inputMode="numeric"
+              min={1} max={V1_LIMITS.studentsPerGroup} step={1} placeholder="Students"
+              aria-invalid={groupStudentsTouched && !boundedPositive(groupStudents, V1_LIMITS.studentsPerGroup)} value={groupStudents || ''}
+              onChange={event => { setGroupStudentsTouched(true); setGroupStudents(Number(event.target.value)) }} />
+          </label>
+          <Button variant="primary" aria-label="Add student group" disabled={draft.groups.length >= V1_LIMITS.groups ||
+            !groupName.trim() || !boundedPositive(groupStudents, V1_LIMITS.studentsPerGroup)} onClick={() => {
+            update(previous => previous.groups.length >= V1_LIMITS.groups ? previous : ({
+              ...previous, groups: [...previous.groups,
+                { id: newId(), name: groupName.trim(), students: groupStudents },
+              ],
+            }))
             setGroupName('')
             setGroupStudents(0)
+            setGroupStudentsTouched(false)
           }}><Icon name="plus" /> Add</Button>
         </div>
       </section>
@@ -140,8 +163,9 @@ function SubjectDialog({ subject, onClose, onSave, onDelete }: {
   </dialog>
 }
 
-export function SubjectAccordion({ subject, groups, teachers, expanded, onToggle, onEdit, onChange }: {
+export function SubjectAccordion({ subject, groups, teachers, totalSessions, expanded, onToggle, onEdit, onChange }: {
   subject: Subject; groups: Group[]; teachers: Teacher[]; expanded: boolean;
+  totalSessions: number;
   onToggle: () => void; onEdit: () => void; onChange: (changes: Partial<Subject>) => void
 }) {
   const name = subject.name.trim() || 'New subject'
@@ -165,21 +189,27 @@ export function SubjectAccordion({ subject, groups, teachers, expanded, onToggle
           <span>Student group</span><span>Assigned teacher</span><span>Students</span><span />
         </div>
         {subject.sessions.map((session, index) => <div className="session-grid" key={session.id}>
-          <Dropdown label={`Student group for ${name} session ${index + 1}`} value={session.groupId} placeholder="Select group"
+          <Dropdown label={`Student group for ${name} session ${index + 1}`} value={session.groupId}
+            placeholder="Select group" emptyMessage="Add a student group before assigning this session."
             options={groups.map(group => ({ value: group.id, label: group.name || 'Unnamed group',
               disabled: subject.sessions.some(item => item.id !== session.id && item.groupId === group.id),
             }))} onChange={groupId => editSession(session.id, { groupId })} />
-          <Dropdown label={`Assigned teacher for ${name} session ${index + 1}`} value={session.teacherId} placeholder="Select teacher"
+          <Dropdown label={`Assigned teacher for ${name} session ${index + 1}`} value={session.teacherId}
+            placeholder="Select teacher" emptyMessage="Add a teacher before assigning this session."
             options={teachers.map(teacher => ({ value: teacher.id, label: teacher.name || 'Unnamed teacher' }))}
             onChange={teacherId => editSession(session.id, { teacherId })} />
-          <span className="session-enrollment">
-            {groups.find(group => group.id === session.groupId)?.students ?? '—'} <small>students</small>
-          </span>
+          <label className="session-enrollment">
+            <input aria-label={`Student count for ${name} session ${index + 1}`} readOnly
+              value={groups.find(group => group.id === session.groupId)?.students ?? ''} placeholder="—" />
+            <span>students</span>
+          </label>
           <Button variant="icon" aria-label={`Remove ${name} session ${index + 1}`} onClick={() => onChange({
             sessions: subject.sessions.filter(item => item.id !== session.id),
           })}><Icon name="trash" size={17} /></Button>
         </div>)}
-        <Button variant="text" onClick={() => onChange({ sessions: [...subject.sessions, emptySession()] })}>
+        <Button variant="text" disabled={totalSessions >= V1_LIMITS.sessions}
+          onClick={() => totalSessions < V1_LIMITS.sessions &&
+            onChange({ sessions: [...subject.sessions, emptySession()] })}>
           <Icon name="plus" size={16} /> Add group to {name}
         </Button>
       </div></div>
@@ -191,20 +221,25 @@ export function SessionsEditor({ draft, update, valid }: { draft: Draft; update:
   const [expanded, setExpanded] = useState<string | undefined>(draft.subjects[0]?.id)
   const [editing, setEditing] = useState<string>()
   const editedSubject = draft.subjects.find(subject => subject.id === editing)
+  const totalSessions = draft.subjects.reduce((total, subject) => total + subject.sessions.length, 0)
   return <div className="section-content">
     {draft.subjects.map(subject => <SubjectAccordion key={subject.id} subject={subject} groups={draft.groups} teachers={draft.teachers}
+      totalSessions={totalSessions}
       expanded={expanded === subject.id}
       onToggle={() => setExpanded(expanded === subject.id ? undefined : subject.id)}
       onEdit={() => setEditing(subject.id)}
       onChange={changes => update(previous => ({ ...previous,
         subjects: previous.subjects.map(item => item.id === subject.id ? { ...item, ...changes } : item),
       }))} />)}
-    <Button variant="dashed" onClick={() => setEditing('new')}><Icon name="plus" size={17} /> Add subject</Button>
+    <Button variant="dashed" disabled={draft.subjects.length >= V1_LIMITS.subjects || totalSessions >= V1_LIMITS.sessions}
+      onClick={() => setEditing('new')}><Icon name="plus" size={17} /> Add subject</Button>
     {editing && <SubjectDialog key={editing} subject={editedSubject} onClose={() => setEditing(undefined)}
       onSave={(name, code) => {
         if (editing === 'new') {
           const subject = { id: newId(), code, name, sessions: [emptySession()] }
-          update(previous => ({ ...previous, subjects: [...previous.subjects, subject] }))
+          update(previous => previous.subjects.length >= V1_LIMITS.subjects ||
+            previous.subjects.reduce((total, item) => total + item.sessions.length, 0) >= V1_LIMITS.sessions
+            ? previous : ({ ...previous, subjects: [...previous.subjects, subject] }))
           setExpanded(subject.id)
         } else {
           update(previous => ({ ...previous, subjects: previous.subjects.map(subject =>
@@ -218,6 +253,6 @@ export function SessionsEditor({ draft, update, valid }: { draft: Draft; update:
         if (expanded === editedSubject.id) setExpanded(undefined)
         setEditing(undefined)
       } : undefined} />}
-    {!valid && <p className="issue" role="status">Add a named subject and assign a group, teacher, and positive student count to each session. Directory entries also need a name and valid group size.</p>}
+    {!valid && <p className="issue" role="status">Add up to four named subjects and sessions, then assign a group and teacher to each session. Group sizes must be from 1 to 200.</p>}
   </div>
 }

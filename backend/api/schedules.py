@@ -11,8 +11,17 @@ from backend.core.result import EligibilityReport, SolverMethod, SolverRun
 from backend.solvers.scheduling import assess_eligibility, compare_methods
 
 MAX_BODY_BYTES = 1_048_576
-MAX_EXAMS = 100
-MAX_ASSIGNMENT_COMBINATIONS = 50_000
+MAX_SUBJECTS = 4
+MAX_STUDENT_GROUPS = 4
+MAX_EXAMS = 4
+MAX_TEACHERS = 4
+MAX_ROOMS = 2
+MAX_DAYS = 2
+MAX_SLOTS_PER_DAY = 2
+MAX_TOTAL_SLOTS = 4
+MAX_GROUPS_PER_EXAM = 4
+MAX_STUDENTS_PER_GROUP = 200
+MAX_ROOM_CAPACITY = 200
 
 
 class BoundedScheduleRoute(APIRoute):
@@ -40,7 +49,13 @@ class BoundedScheduleRoute(APIRoute):
 
 class WebObjectiveSetting(ContractModel):
     enabled: StrictBool
-    weight: Annotated[int, Field(strict=True, ge=1, le=10)]
+    weight: Annotated[int, Field(strict=True, ge=0, le=10)]
+
+    @model_validator(mode="after")
+    def check_disabled_weight(self) -> Self:
+        if self.enabled != (self.weight > 0):
+            raise ValueError("A weight of 0 disables the objective; enabled weights must be from 1 to 10.")
+        return self
 
 
 class WebSchedulingCase(SchedulingCase):
@@ -48,12 +63,31 @@ class WebSchedulingCase(SchedulingCase):
 
     @model_validator(mode="after")
     def check_size(self) -> Self:
-        if len(self.exams) > MAX_EXAMS:
-            raise ValueError(f"A scheduling case can include at most {MAX_EXAMS} exams.")
-        if len(self.exams) * len(self.slots) * len(self.rooms) > MAX_ASSIGNMENT_COMBINATIONS:
-            raise ValueError(
-                f"A scheduling case can include at most {MAX_ASSIGNMENT_COMBINATIONS:,} raw assignments."
-            )
+        subjects = {exam.subject for exam in self.exams}
+        days = {slot.day for slot in self.slots}
+        slots_per_day = {day: sum(slot.day == day for slot in self.slots) for day in days}
+
+        limits = (
+            (len(subjects), MAX_SUBJECTS, "subjects"),
+            (len(self.student_groups), MAX_STUDENT_GROUPS, "student groups"),
+            (len(self.exams), MAX_EXAMS, "examination sessions"),
+            (len(self.teachers), MAX_TEACHERS, "teachers"),
+            (len(self.rooms), MAX_ROOMS, "classrooms"),
+            (len(days), MAX_DAYS, "examination days"),
+            (len(self.slots), MAX_TOTAL_SLOTS, "total timeslots"),
+        )
+        for actual, maximum, label in limits:
+            if actual > maximum:
+                raise ValueError(f"A V1 scheduling case can include at most {maximum} {label}.")
+
+        if any(count > MAX_SLOTS_PER_DAY for count in slots_per_day.values()):
+            raise ValueError(f"Each examination day can include at most {MAX_SLOTS_PER_DAY} timeslots.")
+        if any(len(exam.student_group_ids) > MAX_GROUPS_PER_EXAM for exam in self.exams):
+            raise ValueError(f"Each examination session can include at most {MAX_GROUPS_PER_EXAM} student groups.")
+        if any(group.student_count > MAX_STUDENTS_PER_GROUP for group in self.student_groups):
+            raise ValueError(f"Each student group can include at most {MAX_STUDENTS_PER_GROUP} students.")
+        if any(room.capacity > MAX_ROOM_CAPACITY for room in self.rooms):
+            raise ValueError(f"Each classroom can have at most {MAX_ROOM_CAPACITY} seats.")
         return self
 
 
