@@ -10,3 +10,17 @@ export type EligibilityReport = {
   quantum_qubit_budget: number
   methods: Record<SolverMethod, MethodEligibility>
 }
+
+export type SolverRun = {
+  run_id: string
+  method: SolverMethod
+  state: 'queued' | 'running' | 'completed' | 'timed_out' | 'cancelled' | 'failed' | 'skipped'
+  elapsed_ms?: number | null
+  reason?: { code?: string; message: string } | null
+  result?: {
+    outcome: 'feasible' | 'infeasible_proven' | 'no_feasible_found'
+    assignments?: { exam_id: string; slot_id: string; room_id: string }[] | null
+  } | null
+}
+
+export type CompareResponse = { runs: SolverRun[] }
