@@ -30,8 +30,9 @@ export function toCase(draft: Draft) {
       start_time: timeslot.start,
       end_time: timeslot.end,
     }))),
-    soft_objectives: Object.fromEntries(
-      Object.entries(draft.preferences).filter(([, preference]) => preference.enabled),
-    ),
+    soft_objectives: Object.fromEntries(Object.entries(draft.preferences).map(([key, preference]) => [key, {
+      enabled: preference.enabled,
+      weight: preference.enabled ? preference.weight : 0,
+    }])),
   }
 }

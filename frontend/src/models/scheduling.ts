@@ -1,5 +1,5 @@
 export type Objective = 's1' | 's2' | 's3'
-export type Preference = { enabled: boolean; weight: number }
+export type Preference = { enabled: boolean; weight: number; lastWeight?: number }
 export type Teacher = { id: string; name: string; preferredSlotIds: string[]; availableSlotIds: string[] | null }
 export type Group = { id: string; name: string; students: number }
 export type Session = {

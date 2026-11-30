@@ -20,6 +20,9 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
   onContinue: () => void
 }) {
   const activePreferences = Object.values(draft.preferences).filter(preference => preference.enabled).length
+  const assignedTeacherIds = new Set(draft.subjects.flatMap(subject =>
+    subject.sessions.map(session => session.teacherId).filter(Boolean)))
+  const assignedTeachers = draft.teachers.filter(teacher => assignedTeacherIds.has(teacher.id))
   return <>
     <header className="page-heading">
       <h1>Configure scheduling problem</h1>
@@ -63,7 +66,7 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
         <SectionCard icon="sliders" title="Optimization preferences"
           description="Optional goals improve schedule quality but never override hard constraints."
           limits={<span className="preference-active-pill">{activePreferences} of 3 active</span>}>
-          <PreferencesEditor preferences={draft.preferences} availability={draft.availability} teachers={draft.teachers}
+          <PreferencesEditor preferences={draft.preferences} availability={draft.availability} teachers={assignedTeachers}
             onChange={(key, preference) => update(previous => ({
               ...previous, preferences: { ...previous.preferences, [key]: preference },
             }))}

@@ -14,9 +14,10 @@ export function GeneratePage({ report, onBack }: { report: EligibilityReport; on
   useEffect(() => heading.current?.focus(), [])
 
   return <div className="generation">
-    <p className="eyebrow"><span className="status-dot" /> Stage 2 of 3</p>
-    <h1 ref={heading} tabIndex={-1}>Generate timetable</h1>
-    <p className="intro">Estimated logical qubits: {report.logical_qubits} · Quantum budget: {report.quantum_qubit_budget}</p>
+    <header className="page-heading">
+      <h1 ref={heading} tabIndex={-1}>Generate timetable</h1>
+      <p className="intro">Estimated logical qubits: {report.logical_qubits} · Quantum budget: {report.quantum_qubit_budget}</p>
+    </header>
     <ul className="method-grid">
       {(Object.keys(labels) as SolverMethod[]).map(method => <li key={method} className="section-card">
         <h2>{labels[method]}</h2>

@@ -2,7 +2,6 @@ import { Button, Icon, Slider, Toggle } from '@/components/ui'
 import type { IconName } from '@/components/ui'
 import { weekdayLabel } from '../utils/weekdays'
 import type { AvailabilityDay, Objective, Preference, Teacher } from '@/models/scheduling'
-import type { ReactNode } from 'react'
 
 const objectives: { key: Objective; title: string; description: string; icon: IconName }[] = [
   { key: 's1', title: 'Spread exams', description: 'Prefer exams for the same student group on different days.', icon: 'calendar' },
@@ -10,22 +9,21 @@ const objectives: { key: Objective; title: string; description: string; icon: Ic
   { key: 's3', title: 'Teacher preferences', description: 'Prefer timeslots selected by each assigned teacher.', icon: 'users' },
 ]
 
-export function PreferenceCard({ objective, preference, onChange, children }: {
+const togglePreference = (preference: Preference, enabled: boolean): Preference => enabled
+  ? { enabled: true, weight: preference.lastWeight ?? (preference.weight >= 1 ? preference.weight : 5) }
+  : { enabled: false, weight: 0, lastWeight: preference.weight >= 1 ? preference.weight : preference.lastWeight ?? 5 }
+
+export function PreferenceCard({ objective, preference, onChange }: {
   objective: typeof objectives[number]; preference: Preference; onChange: (preference: Preference) => void;
-  children?: ReactNode
 }) {
   return <article className={`preference-card ${preference.enabled ? 'preference-enabled' : ''}`}>
     <div className="preference-heading">
       <span className="icon-chip"><Icon name={objective.icon} /></span>
       <h3>{objective.title}</h3>
       <Toggle label={`Enable ${objective.title}`} checked={preference.enabled}
-        onChange={enabled => onChange({ enabled, weight: enabled
-          ? preference.weight >= 1 ? preference.weight : 5
-          : preference.weight })} />
+        onChange={enabled => onChange(togglePreference(preference, enabled))} />
     </div>
     <p className="preference-description">{objective.description}</p>
-    {children && <div className={`preference-expansion ${preference.enabled ? 'preference-expansion-open' : ''}`}
-      inert={!preference.enabled}><div>{children}</div></div>}
     <div className="preference-priority">
       {preference.enabled ? <>
         <div className="priority-heading"><strong>Priority</strong><span>{preference.weight}</span></div>
@@ -40,25 +38,68 @@ export function TeacherSlotGrid({ teacher, availability, onChange }: {
   teacher: Teacher; availability: AvailabilityDay[]; onChange: (slotIds: string[]) => void
 }) {
   const name = teacher.name || 'Unnamed teacher'
-  const count = teacher.preferredSlotIds.length
-  return <div className="teacher-slots">
-    <div className="teacher-heading">
-      <span className="teacher-avatar" aria-hidden="true">{name.trim().split(/\s+/).at(-1)?.[0]}</span>
-      <div><strong>{name}</strong><span>{count} preferred {count === 1 ? 'timeslot' : 'timeslots'}</span></div>
-      <Button variant="text" disabled={!count} onClick={() => onChange([])} aria-label={`Clear all preferences for ${name}`}>Clear all</Button>
+  const timeslots = availability.flatMap(item => item.timeslots.map(timeslot => ({ ...timeslot, day: item.day })))
+  const timeslotIds = new Set(timeslots.map(timeslot => timeslot.id))
+  const selectedIds = teacher.preferredSlotIds.filter(id => timeslotIds.has(id))
+  const count = selectedIds.length
+  return <article className="teacher-preference-item">
+    <header className="teacher-preference-item-header">
+      <span className="teacher-avatar" aria-hidden="true">{name.trim().split(/\s+/).at(-1)?.[0]?.toUpperCase()}</span>
+      <strong>{name}</strong>
+      <span className={`teacher-selection-count ${count ? '' : 'teacher-selection-empty'}`}>
+        {count ? `${count} of ${timeslots.length} selected` : 'None selected'}
+      </span>
+      <Button className="teacher-clear" variant="text" disabled={!count}
+        onClick={() => onChange([])} aria-label={`Clear all preferences for ${name}`}>Clear</Button>
+    </header>
+    <div className="teacher-timeslot-options">
+      {timeslots.map(timeslot => {
+        const selected = selectedIds.includes(timeslot.id)
+        return <button type="button" key={timeslot.id} aria-pressed={selected}
+          className={`teacher-timeslot-chip ${selected ? 'teacher-timeslot-selected' : ''}`}
+          onClick={() => onChange(selected
+            ? selectedIds.filter(id => id !== timeslot.id)
+            : [...selectedIds, timeslot.id])}>
+          <span className="timeslot-selection-indicator">{selected && <Icon name="check" size={12} strokeWidth={2.2} />}</span>
+          <span>{weekdayLabel(timeslot.day)} {timeslot.start}–{timeslot.end}</span>
+        </button>
+      })}
+      {!timeslots.length && <p className="teacher-timeslot-empty">Add schedule timeslots to configure preferences.</p>}
     </div>
-    <div className="teacher-slot-grid">
-      {availability.flatMap(item => item.timeslots.map(timeslot => {
-        const selected = teacher.preferredSlotIds.includes(timeslot.id)
-        return <label key={timeslot.id} className={`slot-option ${selected ? 'slot-selected' : ''}`}>
-          <input type="checkbox" checked={selected} onChange={() => onChange(selected
-            ? teacher.preferredSlotIds.filter(id => id !== timeslot.id)
-            : [...teacher.preferredSlotIds, timeslot.id])} />
-          <span><strong>{weekdayLabel(item.day)}</strong><span>{timeslot.start}–{timeslot.end}</span></span>
-        </label>
-      }))}
-    </div>
-  </div>
+  </article>
+}
+
+export function TeacherPreferenceCard({ preference, teachers, availability, onChange, onSlotsChange }: {
+  preference: Preference; teachers: Teacher[]; availability: AvailabilityDay[];
+  onChange: (preference: Preference) => void; onSlotsChange: (teacherId: string, slotIds: string[]) => void
+}) {
+  return <article className={`preference-card teacher-preference-card ${preference.enabled ? 'preference-enabled' : ''}`}>
+    <header className="teacher-preference-main-header">
+      <span className="icon-chip"><Icon name="users" size={21} /></span>
+      <div><h3>Teacher preferences</h3><p>Prefer timeslots selected by each assigned teacher.</p></div>
+      <Toggle label="Enable Teacher preferences" checked={preference.enabled}
+        onChange={enabled => onChange(togglePreference(preference, enabled))} />
+    </header>
+    {!preference.enabled && <div className="preference-priority teacher-preference-disabled">
+      <p>Turn on to set a priority.</p>
+    </div>}
+    {preference.enabled && <div className="teacher-preference-settings">
+      <section className="teacher-priority" aria-label="Teacher preference priority">
+        <div className="priority-heading"><strong>Priority</strong><span>{preference.weight}</span></div>
+        <Slider label="Teacher preferences priority" value={preference.weight}
+          onChange={weight => onChange({ enabled: true, weight })} />
+      </section>
+      <section className="preferred-timeslots" aria-labelledby="preferred-timeslots-title">
+        <h4 id="preferred-timeslots-title">Preferred timeslots</h4>
+        <p>Optional. These are preferences, not restrictions. Teachers with no selection get no penalty.</p>
+        <div className="teacher-preference-list">
+          {teachers.map(teacher => <TeacherSlotGrid key={teacher.id} teacher={teacher} availability={availability}
+            onChange={slots => onSlotsChange(teacher.id, slots)} />)}
+          {!teachers.length && <div className="teacher-preference-empty">Assign a teacher to an examination session to configure preferences.</div>}
+        </div>
+      </section>
+    </div>}
+  </article>
 }
 
 export function PreferencesEditor({ preferences, availability, teachers, onChange, onSlotsChange }: {
@@ -67,22 +108,11 @@ export function PreferencesEditor({ preferences, availability, teachers, onChang
 }) {
   return <div className="section-content">
     <div className="preferences-grid">
-      {objectives.map(objective => <PreferenceCard key={objective.key} objective={objective}
-        preference={preferences[objective.key]} onChange={value => onChange(objective.key, value)}>
-        {objective.key === 's3' && <section className="teacher-preferences" aria-labelledby="teacher-preferences-title">
-          <div className="teacher-panel-title">
-            <span className="icon-chip"><Icon name="clock" size={21} /></span>
-            <div><h3 id="teacher-preferences-title">Teacher preferred timeslots</h3>
-              <p>Select one or more existing examination timeslots for each teacher.</p></div>
-            <span className="purple-pill">Priority · {preferences.s3.weight}</span>
-          </div>
-          <p className="banner purple-banner"><Icon name="info" />
-            These are optional preferences, not availability restrictions. Teachers with no selections receive no preference penalty.
-          </p>
-          {teachers.map(teacher => <TeacherSlotGrid key={teacher.id} teacher={teacher} availability={availability}
-            onChange={slots => onSlotsChange(teacher.id, slots)} />)}
-        </section>}
-      </PreferenceCard>)}
+      {objectives.filter(objective => objective.key !== 's3').map(objective => <PreferenceCard key={objective.key}
+        objective={objective} preference={preferences[objective.key]}
+        onChange={value => onChange(objective.key, value)} />)}
+      <TeacherPreferenceCard preference={preferences.s3} teachers={teachers} availability={availability}
+        onChange={value => onChange('s3', value)} onSlotsChange={onSlotsChange} />
     </div>
   </div>
 }
