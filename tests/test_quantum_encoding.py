@@ -3,6 +3,8 @@ from itertools import product
 from pathlib import Path
 from unittest import TestCase
 
+import numpy as np
+
 from backend.core.case import SchedulingCase
 from backend.core.scoring import score_soft_constraints
 from backend.core.validation import validate_timetable
@@ -26,11 +28,15 @@ class QuantumEncodingTest(TestCase):
         self.assertEqual(encoding.qubit_count, 4)
         self.assertTrue(encoding.within_qubit_limit(4))
         self.assertFalse(encoding.within_qubit_limit(3))
+        self.assertEqual(encoding.original_variable_count, 4)
+        self.assertEqual(encoding.auxiliary_variable_count, 0)
         valid_energies, invalid_energies = [], []
         for bits in product((0, 1), repeat=encoding.qubit_count):
             decoded = encoding.decode(bits)
             energy = encoding.energy(bits)
-            self.assertEqual(energy, encoding.to_ising().energy([1 - 2 * b for b in bits]))
+            hamiltonian, offset = encoding.to_ising()
+            index = sum(bit << i for i, bit in enumerate(bits))
+            self.assertAlmostEqual(energy, float(np.real(hamiltonian.to_matrix()[index, index])) + offset)
             valid = decoded.one_hot_valid and not validate_timetable(case, decoded.assignments).hard_violation_count
             if valid:
                 score = score_soft_constraints(case.model_dump(), [a.model_dump() for a in decoded.assignments])

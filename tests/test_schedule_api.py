@@ -39,8 +39,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         self.assertTrue(report.methods["cp_sat"].eligible)
         self.assertTrue(report.methods["exact_search"].eligible)
         for method in ("qaoa", "vqe"):
-            self.assertFalse(report.methods[method].eligible)
-            self.assertEqual(report.methods[method].reason.code, "quantum_solver_unavailable")
+            self.assertTrue(report.methods[method].eligible)
 
         case["teachers"][0]["available_slot_ids"] = ["MON_09"]
         report = await self.eligibility(case)
@@ -53,7 +52,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         case["exams"] = [dict(exam, id=f"E{i}", allowed_slot_ids=["MON_09"]) for i in range(16)]
         report = await self.eligibility(case)
         self.assertEqual(report.logical_qubits, 16)
-        self.assertEqual(report.methods["qaoa"].reason.code, "quantum_solver_unavailable")
+        self.assertTrue(report.methods["qaoa"].eligible)
 
         case["exams"].append(dict(exam, id="E16", allowed_slot_ids=["MON_09"]))
         report = await self.eligibility(case)
@@ -65,7 +64,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         case["exams"] = [dict(exam, id=f"E{i}", allowed_room_ids=None) for i in range(9)]
         report = await self.eligibility(case)
         self.assertEqual(report.logical_qubits, 9)
-        self.assertEqual(report.methods["qaoa"].reason.code, "quantum_solver_unavailable")
+        self.assertTrue(report.methods["qaoa"].eligible)
         exact = solve_brute_force(SchedulingCase.model_validate(case))
         self.assertEqual(exact.state, "skipped")
         self.assertEqual(exact.search_statistics.total_candidates, 4**9)
@@ -183,10 +182,10 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         self.assertEqual([run.method for run in runs], methods)
         self.assertEqual(len({run.run_id for run in runs}), len(methods))
         for run in (runs[0], runs[3]):
-            self.assertEqual(run.state, "skipped")
-            self.assertIsNone(run.elapsed_ms)
-            self.assertIsNone(run.result)
-            self.assertEqual(run.reason, report.methods[run.method].reason)
+            self.assertEqual(run.state, "completed")
+            self.assertGreaterEqual(run.elapsed_ms, 0)
+            self.assertIn(run.result.outcome, {"feasible", "no_feasible_found"})
+            self.assertFalse(run.result.optimality_proven) if run.result.outcome == "feasible" else None
         for run in runs[1:3]:
             self.assertEqual(run.state, "completed")
             self.assertTrue(run.result.optimality_proven)

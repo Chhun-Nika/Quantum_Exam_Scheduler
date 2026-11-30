@@ -19,24 +19,24 @@ def main() -> None:
         encoding = build_one_hot_encoding(SchedulingCase.model_validate(data))
     except EmptyAssignmentDomain as error:
         parser.exit(1, f"Infeasible: {error}\n")
-    ising = encoding.to_ising()
+    hamiltonian, offset = encoding.to_ising()
 
     def label(index: int) -> str:
         assignment = encoding.assignments[index]
         return f"{index}: {assignment.exam_id}, {assignment.slot_id}, {assignment.room_id}"
 
+    print(f"Assignment variables: {encoding.original_variable_count}")
+    print(f"QUBO variables: {encoding.qubo.get_num_vars()} (auxiliary: {encoding.auxiliary_variable_count})")
     print(f"Logical qubits: {encoding.qubit_count}")
-    print(f"Linear coefficients: {len(ising.linear)}; interactions: {len(ising.quadratic)}")
+    print(f"Hard penalty: {encoding.hard_penalty:.6g}; soft upper bound: {encoding.soft_upper_bound:.6g}")
     print("\n--- Bit mapping (index: exam, slot, room) ---")
     for index in range(encoding.qubit_count):
         print(label(index))
-    print(f"\n--- Ising offset ---\n{ising.offset} ({float(ising.offset):.6g})")
-    print("\n--- Individual spin coefficients (h) ---")
-    for index, value in sorted(ising.linear.items()):
-        print(f"{label(index)}: {value} ({float(value):.6g})")
-    print("\n--- Interaction coefficients (J) ---")
-    for (left, right), value in sorted(ising.quadratic.items()):
-        print(f"[{label(left)}] <-> [{label(right)}]: {value} ({float(value):.6g})")
+    print(f"\n--- Ising offset ---\n{offset:.6g}")
+    print("\n--- Qiskit SparsePauliOp ---")
+    print(hamiltonian)
+    print("\n--- QUBO objective ---")
+    print(encoding.qubo.objective)
 
 
 if __name__ == "__main__":
