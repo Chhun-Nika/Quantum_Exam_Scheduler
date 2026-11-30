@@ -4,7 +4,8 @@ import { ConfigurePage } from '@/pages/configure/ConfigurePage'
 import { exampleDraft, storageKey } from '@/pages/configure/utils/defaults'
 import { validate } from '@/pages/configure/utils/validation'
 import { GeneratePage } from '@/pages/generate/GeneratePage'
-import type { EligibilityReport } from '@/models/results'
+import { ResultsPage } from '@/pages/results/ResultsPage'
+import type { CompareResponse, EligibilityReport } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
 import { checkEligibility } from '@/services/api'
 
@@ -22,11 +23,12 @@ export function App() {
   const [draft, setDraft] = useState(readDraft)
   const [storageUnavailable, setStorageUnavailable] = useState(false)
   const [report, setReport] = useState<EligibilityReport>()
+  const [comparison, setComparison] = useState<CompareResponse>()
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
   const eligibilityRequest = useRef<AbortController | null>(null)
   const state = validate(draft)
-  const stage = report ? 'Generate' : 'Configure'
+  const stage = comparison ? 'Results' : report ? 'Generate' : 'Configure'
 
   useEffect(() => {
     const persist = () => {
@@ -53,6 +55,7 @@ export function App() {
     eligibilityRequest.current = null
     setChecking(false)
     setError('')
+    setComparison(undefined)
     setDraft(transform)
   }
 
@@ -81,10 +84,14 @@ export function App() {
     }
   }
 
-  const showConfigure = () => { setReport(undefined); window.scrollTo({ top: 0 }) }
+  const showConfigure = () => { setComparison(undefined); setReport(undefined); window.scrollTo({ top: 0 }) }
+  const showGenerate = () => { setComparison(undefined); window.scrollTo({ top: 0 }) }
   return <Workspace stage={stage} onConfigure={showConfigure}>
-    {report
-      ? <GeneratePage report={report} onBack={showConfigure} />
+    {comparison
+      ? <ResultsPage response={comparison} onBack={showGenerate} />
+      : report
+      ? <GeneratePage draft={draft} report={report} onBack={showConfigure}
+          onComplete={response => { setComparison(response); window.scrollTo({ top: 0 }) }} />
       : <ConfigurePage draft={draft} state={state} storageUnavailable={storageUnavailable}
           pending={checking} error={error} update={update} onContinue={() => void continueToGenerate()} />}
   </Workspace>
