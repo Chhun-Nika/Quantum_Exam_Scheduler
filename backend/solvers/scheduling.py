@@ -7,6 +7,8 @@ from backend.core.case import SchedulingCase
 from backend.core.result import EligibilityReport, MethodEligibility, RunReason, SolverMethod, SolverRun
 from backend.solvers.classical.brute_force import DEFAULT_MAX_CANDIDATES, candidate_count, solve_brute_force
 from backend.solvers.classical.cp_sat import solve_cp_sat
+from backend.solvers.quantum.qaoa import solve_qaoa
+from backend.solvers.quantum.vqe import solve_vqe
 
 QUANTUM_QUBIT_BUDGET = 16
 logger = logging.getLogger(__name__)
@@ -34,17 +36,12 @@ def assess_eligibility(case: SchedulingCase) -> EligibilityReport:
         )
 
     if logical_qubits > QUANTUM_QUBIT_BUDGET:
-        quantum_reason = RunReason(
+        quantum = MethodEligibility(eligible=False, reason=RunReason(
             code="quantum_qubit_budget_exceeded",
             message=f"{logical_qubits} logical qubits exceed the {QUANTUM_QUBIT_BUDGET}-qubit budget.",
-        )
+        ))
     else:
-        quantum_reason = RunReason(
-            code="quantum_solver_unavailable",
-            message="The quantum solver integration is pending.",
-        )
-
-    quantum = MethodEligibility(eligible=False, reason=quantum_reason)
+        quantum = MethodEligibility(eligible=True)
     return EligibilityReport(
         logical_qubits=logical_qubits,
         quantum_qubit_budget=QUANTUM_QUBIT_BUDGET,
@@ -61,7 +58,8 @@ def assess_eligibility(case: SchedulingCase) -> EligibilityReport:
 def compare_methods(case: SchedulingCase, methods: list[SolverMethod]) -> list[SolverRun]:
     """Run eligible methods in request order and keep independent outcomes."""
     eligibility = assess_eligibility(case)
-    solvers = {"cp_sat": solve_cp_sat, "exact_search": solve_brute_force}
+    solvers = {"cp_sat": solve_cp_sat, "exact_search": solve_brute_force,
+               "qaoa": solve_qaoa, "vqe": solve_vqe}
     runs: list[SolverRun] = []
 
     for method in methods:

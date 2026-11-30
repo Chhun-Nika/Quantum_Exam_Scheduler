@@ -98,11 +98,20 @@ class QuantumMetrics(ContractModel):
     simulator: Identifier | None = None
     noise_settings: dict[str, JsonValue] | None = None
     logical_qubits: NonnegativeCount | None = None
+    original_assignment_variables: NonnegativeCount | None = None
+    qubo_variables: NonnegativeCount | None = None
+    auxiliary_variables: NonnegativeCount | None = None
+    hard_penalty: FiniteNumber | None = None
+    soft_objective_upper_bound: FiniteNumber | None = None
+    ising_offset: FiniteNumber | None = None
     circuit_depth: NonnegativeCount | None = None
     optimizer_iterations: NonnegativeCount | None = None
     measurement_shots: PositiveCount | None = None
     measurement_counts: dict[Bitstring, NonnegativeCount] | None = None
     best_measured_energy: FiniteNumber | None = None
+    circuit_settings: dict[str, JsonValue] | None = None
+    optimizer_settings: dict[str, JsonValue] | None = None
+    sampling_seed: int | None = None
 
 
 class SolverResult(ContractModel):
