@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Button, Icon } from '@/components/ui'
-import { dayName, formatDate, newId, nextDate, positive } from '@/lib/configure-model'
+import { dayName, formatDate, nextDate } from '../utils/dates'
+import { newId } from '../utils/draft'
+import { positive } from '../utils/validation'
 import type { ExamDate, Room, Slot } from '@/models/scheduling'
 
 export function RoomRow({ room, index, onChange, onDelete }: {

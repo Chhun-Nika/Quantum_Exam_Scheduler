@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { SolverComparison } from './SolverComparison'
-import { Timetable } from './Timetable'
+import { SolverComparison } from './components/SolverComparison'
+import { Timetable } from './components/Timetable'
 
 export function ResultsPage({ timetable, comparison }: { timetable: ReactNode; comparison: ReactNode }) {
   return <div className="generation">

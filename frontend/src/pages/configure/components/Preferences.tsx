@@ -1,6 +1,6 @@
 import { Button, Icon, Slider, Toggle } from '@/components/ui'
 import type { IconName } from '@/components/ui'
-import { dayName } from '@/lib/configure-model'
+import { dayName } from '../utils/dates'
 import type { ExamDate, Objective, Preference, Teacher } from '@/models/scheduling'
 
 const objectives: { key: Objective; title: string; description: string; icon: IconName }[] = [

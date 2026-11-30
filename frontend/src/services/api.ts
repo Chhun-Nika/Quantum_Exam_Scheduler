@@ -1,4 +1,4 @@
-import { toCase } from '@/lib/configure-model'
+import { toCase } from '@/pages/configure/utils/mapper'
 import type { EligibilityReport } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
 

@@ -1,11 +1,11 @@
 import { SectionCard } from '@/components/ui'
-import { SummaryPanel } from '@/components/layout/Workspace'
-import { withDates } from '@/lib/configure-model'
-import type { ValidationState } from '@/lib/configure-model'
+import { SummaryPanel } from './components/SummaryPanel'
+import { withDates } from './utils/draft'
+import type { ValidationState } from './utils/validation'
 import type { Draft } from '@/models/scheduling'
-import { PreferencesEditor } from './Preferences'
-import { AvailabilityEditor, RoomsEditor } from './Resources'
-import { Directory, SessionsEditor } from './Sessions'
+import { PreferencesEditor } from './components/Preferences'
+import { AvailabilityEditor, RoomsEditor } from './components/Resources'
+import { Directory, SessionsEditor } from './components/Sessions'
 
 type UpdateDraft = (transform: (current: Draft) => Draft) => void
 

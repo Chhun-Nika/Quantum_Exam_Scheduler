@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Dropdown, Icon } from '@/components/ui'
-import { newId, positive } from '@/lib/configure-model'
+import { newId } from '../utils/draft'
+import { positive } from '../utils/validation'
 import type { Draft, Group, Session, Subject, Teacher } from '@/models/scheduling'
 
 type Update = (transform: (draft: Draft) => Draft) => void
