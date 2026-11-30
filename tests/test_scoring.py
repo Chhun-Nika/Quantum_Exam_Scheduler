@@ -5,9 +5,9 @@ from backend.core.scoring import score_soft_constraints
 
 CASE = {
     "slots": [
-        {"id": "MON_09", "day": "Monday", "start_time": "09:00", "end_time": "11:00"},
-        {"id": "MON_13", "day": "Monday", "start_time": "13:00", "end_time": "15:00"},
-        {"id": "TUE_09", "day": "Tuesday", "start_time": "09:00", "end_time": "11:00"},
+        {"id": "MON_09", "day": "mon", "start_time": "09:00", "end_time": "11:00"},
+        {"id": "MON_13", "day": "mon", "start_time": "13:00", "end_time": "15:00"},
+        {"id": "TUE_09", "day": "tue", "start_time": "09:00", "end_time": "11:00"},
     ],
     "rooms": [
         {"id": "SMALL", "capacity": 10},

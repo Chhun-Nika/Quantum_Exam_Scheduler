@@ -1,0 +1,18 @@
+import { toCase } from '@/pages/configure/utils/mapper'
+import type { EligibilityReport } from '@/models/results'
+import type { Draft } from '@/models/scheduling'
+
+export async function checkEligibility(draft: Draft, signal?: AbortSignal): Promise<EligibilityReport> {
+  const response = await fetch('/api/schedules/eligibility', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ case: toCase(draft) }),
+    signal,
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined)
+    const detail = body?.detail
+    throw new Error(typeof detail === 'string' ? detail : detail?.[0]?.msg ?? 'Could not check solver availability.')
+  }
+  return response.json() as Promise<EligibilityReport>
+}

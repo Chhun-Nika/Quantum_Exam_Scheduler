@@ -6,7 +6,7 @@ Identifier = Annotated[str, StringConstraints(strip_whitespace=True, min_length=
 PositiveCount = Annotated[int, Field(strict=True, gt=0)]
 NonnegativeWeight = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
 ClockTime = Annotated[str, StringConstraints(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
-Weekday = Literal["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Objective = Literal["s1", "s2", "s3"]
 
 
@@ -56,7 +56,7 @@ class ExamSession(ContractModel):
     id: Identifier
     subject: Identifier
     # Each session already has its groups, teacher, and total enrollment.
-    student_group_ids: Annotated[list[Identifier], Field(min_length=1)]
+    student_group_ids: Annotated[list[Identifier], Field(min_length=1, max_length=4)]
     teacher_id: Identifier
     headcount: PositiveCount
     # None allows all options at this stage. An empty list allows none.

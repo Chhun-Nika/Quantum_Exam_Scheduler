@@ -49,14 +49,21 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
     async def test_eligibility_keeps_candidate_and_qubit_limits_separate(self) -> None:
         case = load_case()
         exam = case["exams"][0]
-        case["exams"] = [dict(exam, id=f"E{i}", allowed_slot_ids=["MON_09"]) for i in range(16)]
+        case["rooms"] = [dict(room, capacity=40, available_slot_ids=None) for room in case["rooms"]]
+        case["slots"] += [
+            {"id": "TUE_09", "day": "tue", "start_time": "09:00", "end_time": "11:00"},
+            {"id": "TUE_11", "day": "tue", "start_time": "11:00", "end_time": "13:00"},
+        ]
+        case["exams"] = [
+            dict(exam, id=f"E{i}", allowed_room_ids=None, allowed_slot_ids=None) for i in range(2)
+        ]
         report = await self.eligibility(case)
         self.assertEqual(report.logical_qubits, 16)
         self.assertTrue(report.methods["qaoa"].eligible)
 
-        case["exams"].append(dict(exam, id="E16", allowed_slot_ids=["MON_09"]))
+        case["exams"].append(dict(exam, id="E2", allowed_room_ids=None, allowed_slot_ids=None))
         report = await self.eligibility(case)
-        self.assertEqual(report.logical_qubits, 17)
+        self.assertEqual(report.logical_qubits, 24)
         self.assertTrue(report.methods["exact_search"].eligible)
         for method in ("qaoa", "vqe"):
             self.assertEqual(report.methods[method].reason.code, "quantum_qubit_budget_exceeded")
@@ -105,10 +112,13 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
 
     async def test_bad_priorities_and_unknown_preferred_slots_stop_dispatch(self) -> None:
         invalid_cases = []
-        for weight in (0, 11, 3.5):
+        for weight in (11, 3.5):
             case = load_case()
             case["soft_objectives"]["s3"]["weight"] = weight
             invalid_cases.append(case)
+        case = load_case()
+        case["soft_objectives"]["s3"] = {"enabled": True, "weight": 0}
+        invalid_cases.append(case)
         case = load_case()
         case["teachers"][0]["preferred_slot_ids"] = ["UNKNOWN"]
         invalid_cases.append(case)
@@ -127,6 +137,17 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 422, response.text)
         solver.assert_not_called()
 
+    async def test_zero_weight_disables_a_soft_objective(self) -> None:
+        case = load_case()
+        case["soft_objectives"]["s3"] = {"enabled": False, "weight": 0}
+        response = await self.client.post(
+            "/api/schedules/compare", json={"case": case, "methods": ["cp_sat"]}
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        run = SolverRun.model_validate(response.json()["runs"][0])
+        self.assertEqual(run.result.score.components.s3.weight, 0)
+        self.assertFalse(run.result.score.components.s3.enabled)
+
     async def test_comparison_uses_shared_s3_priorities_for_both_solvers(self) -> None:
         scenarios = (
             (["MON_09"], True, 1, 10),
@@ -140,9 +161,9 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
                 case = load_case()
                 case["teachers"][0]["preferred_slot_ids"] = preferred_slots
                 case["soft_objectives"] = {
-                    "s1": {"enabled": False, "weight": 1},
-                    "s2": {"enabled": False, "weight": 1},
-                    "s3": {"enabled": enabled, "weight": 10},
+                    "s1": {"enabled": False, "weight": 0},
+                    "s2": {"enabled": False, "weight": 0},
+                    "s3": {"enabled": enabled, "weight": 10 if enabled else 0},
                 }
                 response = await self.client.post("/api/schedules/compare", json={
                     "case": case, "methods": ["cp_sat", "exact_search"],
@@ -152,7 +173,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
                     run = SolverRun.model_validate(payload)
                     self.assertTrue(run.result.optimality_proven)
                     self.assertEqual(run.result.score.components.s3.model_dump(), {
-                        "value": raw, "enabled": enabled, "weight": 10,
+                        "value": raw, "enabled": enabled, "weight": 10 if enabled else 0,
                     })
                     self.assertEqual(run.result.score.total, total)
 
@@ -232,13 +253,18 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
     async def test_comparison_rechecks_candidate_and_qubit_limits(self) -> None:
         case = load_case()
         exam = case["exams"][0]
-        case["exams"] = [dict(exam, id=f"E{i}", allowed_room_ids=None) for i in range(17)]
+        case["rooms"] = [dict(room, capacity=40, available_slot_ids=None) for room in case["rooms"]]
+        case["slots"] += [
+            {"id": "TUE_09", "day": "tue", "start_time": "09:00", "end_time": "11:00"},
+            {"id": "TUE_11", "day": "tue", "start_time": "11:00", "end_time": "13:00"},
+        ]
+        case["exams"] = [
+            dict(exam, id=f"E{i}", allowed_room_ids=None, allowed_slot_ids=None) for i in range(3)
+        ]
         report = await self.eligibility(case)
-        methods = ["exact_search", "vqe"]
-        with patch("backend.solvers.scheduling.solve_brute_force") as exact:
-            response = await self.client.post("/api/schedules/compare", json={"case": case, "methods": methods})
+        methods = ["qaoa", "vqe"]
+        response = await self.client.post("/api/schedules/compare", json={"case": case, "methods": methods})
 
-        exact.assert_not_called()
         self.assertEqual(response.status_code, 200, response.text)
         runs = [SolverRun.model_validate(item) for item in response.json()["runs"]]
         self.assertEqual([run.state for run in runs], ["skipped", "skipped"])
@@ -256,21 +282,62 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
     async def test_case_size_limits_reject_before_solver_dispatch(self) -> None:
         case = load_case()
         exam = case["exams"][0]
-        exams = [dict(exam, id=f"E{i}") for i in range(101)]
-        many_exams = {**case, "exams": exams}
-        # Keep valid references while reaching 100 × 2 × 251 raw choices.
-        many_choices = {
-            **case,
-            "exams": exams[:100],
-            "rooms": [*case["rooms"], *({"id": f"R{i}", "capacity": 40} for i in range(3, 252))],
-        }
+        many_exams = {**case, "exams": [dict(exam, id=f"E{i}") for i in range(5)]}
+        many_rooms = {**case, "rooms": [*case["rooms"], {"id": "R3", "capacity": 40}]}
         with patch("backend.api.schedules.compare_methods") as compare:
-            for invalid, expected in ((many_exams, "100 exams"), (many_choices, "50,000 raw assignments")):
+            for invalid, expected in ((many_exams, "4 examination sessions"), (many_rooms, "2 classrooms")):
                 response = await self.client.post(
                     "/api/schedules/compare", json={"case": invalid, "methods": ["cp_sat"]}
                 )
                 self.assertEqual(response.status_code, 422, response.text)
                 self.assertIn(expected, response.json()["detail"][0]["msg"])
+        compare.assert_not_called()
+
+    async def test_all_v1_resource_limits_return_clear_errors(self) -> None:
+        case = load_case()
+        exam = case["exams"][0]
+        cases = []
+
+        many_subjects = {**case, "exams": [dict(exam, id=f"E{i}", subject=f"S{i}") for i in range(5)]}
+        cases.append((many_subjects, "at most 4 subjects"))
+        many_groups = {**case, "student_groups": [
+            *case["student_groups"],
+            *({"id": f"GX{i}", "student_count": 10} for i in range(3)),
+        ]}
+        cases.append((many_groups, "at most 4 student groups"))
+        many_teachers = {**case, "teachers": [
+            *case["teachers"],
+            *({"id": f"TX{i}"} for i in range(4)),
+        ]}
+        cases.append((many_teachers, "at most 4 teachers"))
+        three_days = {**case, "slots": [
+            *case["slots"],
+            {"id": "TUE_09", "day": "tue", "start_time": "09:00", "end_time": "11:00"},
+            {"id": "WED_09", "day": "wed", "start_time": "09:00", "end_time": "11:00"},
+        ]}
+        cases.append((three_days, "at most 2 examination days"))
+        three_slots = {**case, "slots": [
+            *case["slots"],
+            {"id": "MON_13", "day": "mon", "start_time": "13:00", "end_time": "15:00"},
+        ]}
+        cases.append((three_slots, "at most 2 timeslots"))
+        too_many_students = {**case, "student_groups": [
+            {**case["student_groups"][0], "student_count": 201}, *case["student_groups"][1:],
+        ]}
+        cases.append((too_many_students, "at most 200 students"))
+        too_large_room = {**case, "rooms": [
+            {**case["rooms"][0], "capacity": 201}, *case["rooms"][1:],
+        ]}
+        cases.append((too_large_room, "at most 200 seats"))
+
+        with patch("backend.api.schedules.compare_methods") as compare:
+            for invalid, expected in cases:
+                with self.subTest(expected=expected):
+                    response = await self.client.post(
+                        "/api/schedules/compare", json={"case": invalid, "methods": ["cp_sat"]}
+                    )
+                    self.assertEqual(response.status_code, 422, response.text)
+                    self.assertIn(expected, response.json()["detail"][0]["msg"])
         compare.assert_not_called()
 
     async def test_oversize_chunked_body_is_rejected(self) -> None:

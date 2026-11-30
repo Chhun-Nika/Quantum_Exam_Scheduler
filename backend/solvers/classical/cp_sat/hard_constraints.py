@@ -8,7 +8,7 @@ from backend.core.result import ExamAssignment, RunReason
 
 DAY_INDEX = {
     day: index for index, day in enumerate(
-        ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
     )
 }
 MINUTES_PER_DAY = 24 * 60

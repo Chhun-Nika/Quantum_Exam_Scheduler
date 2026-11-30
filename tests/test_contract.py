@@ -33,6 +33,12 @@ class CaseContractTest(TestCase):
         with self.assertRaisesRegex(ValidationError, "start_time must be before end_time"):
             SchedulingCase.model_validate(self.case)
 
+    def test_slots_use_short_weekday_identifiers(self) -> None:
+        self.assertEqual(self.case["slots"][0]["day"], "mon")
+        self.case["slots"][0]["day"] = "Monday"
+        with self.assertRaises(ValidationError):
+            SchedulingCase.model_validate(self.case)
+
 
 class ResultContractTest(TestCase):
     def test_quantum_eligibility_respects_the_budget(self) -> None:
