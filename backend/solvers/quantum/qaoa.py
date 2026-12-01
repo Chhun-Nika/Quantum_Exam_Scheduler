@@ -1,6 +1,6 @@
 """Qiskit QAOA over the shared scheduling Ising objective."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import pi
 from time import perf_counter
 from uuid import uuid4
@@ -10,12 +10,14 @@ from qiskit.primitives import StatevectorSampler
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from qiskit_algorithms import QAOA
 from qiskit_algorithms.optimizers import COBYLA
+from qiskit_aer.primitives import SamplerV2 as AerSamplerV2
 
 from backend.core.case import SchedulingCase
 from backend.core.result import SolverRun
 from backend.core.scoring import score_soft_constraints
 from backend.core.validation import validate_timetable
 from backend.solvers.quantum.encoding import EmptyAssignmentDomain, build_one_hot_encoding
+from backend.solvers.quantum.noise import AerNoiseConfig, IDEAL_NOISE_SETTINGS
 
 
 @dataclass(frozen=True)
@@ -25,6 +27,7 @@ class QAOAConfig:
     max_evaluations: int = 100
     shots: int = 1024
     seed: int = 42
+    noise: AerNoiseConfig | None = None
 
     def __post_init__(self):
         for name in ("qubit_limit", "repetitions", "max_evaluations", "shots"):
@@ -32,6 +35,14 @@ class QAOAConfig:
                 raise ValueError(f"{name} must be a positive integer")
         if type(self.seed) is not int or self.seed < 0:
             raise ValueError("seed must be a non-negative integer")
+
+
+@dataclass(frozen=True)
+class QAOAPairedRuns:
+    """Matched ideal and Aer-noisy runs of one QAOA configuration."""
+
+    noiseless: SolverRun
+    noisy: SolverRun
 
 
 def _integer_counts(probabilities: dict[str, float], shots: int) -> dict[str, int]:
@@ -84,14 +95,21 @@ def solve_qaoa(case: SchedulingCase, *, config: QAOAConfig | None = None,
         transpiler = generate_preset_pass_manager(
             optimization_level=0, basis_gates=["rz", "sx", "x", "cx"],
         )
+        sampler = StatevectorSampler(default_shots=config.shots, seed=config.seed)
+        if config.noise:
+            sampler = AerSamplerV2(default_shots=config.shots, seed=config.seed, options={
+                "backend_options": {"noise_model": config.noise.build_model(), "method": "statevector"},
+                "run_options": {"seed_simulator": config.seed},
+            })
         optimized = QAOA(
-            StatevectorSampler(default_shots=config.shots, seed=config.seed),
+            sampler,
             COBYLA(maxiter=config.max_evaluations), reps=config.repetitions,
             initial_point=initial, callback=callback, transpiler=transpiler,
         ).compute_minimum_eigenvalue(hamiltonian)
         final_parameters = np.asarray(optimized.optimal_point, dtype=float)
         if not np.all(np.isfinite(final_parameters)) or not np.isfinite(float(np.real(optimized.eigenvalue))):
             raise ValueError("Qiskit QAOA returned non-finite values")
+        circuit = optimized.optimal_circuit
         counts = _integer_counts(optimized.eigenstate, config.shots)
     except (ValueError, OverflowError, MemoryError) as error:
         return run("failed", reason={"code": "qaoa_simulation_failed", "message": str(error) or type(error).__name__})
@@ -100,6 +118,7 @@ def solve_qaoa(case: SchedulingCase, *, config: QAOAConfig | None = None,
     weights = {name: (settings[name].weight if settings[name].enabled else 0.0)
                if name in settings else 1.0 for name in ("s1", "s2", "s3")}
     best = None
+    feasible_shots = 0
     for key in counts:
         decoded = encoding.decode(tuple(map(int, key)))
         if not decoded.one_hot_valid:
@@ -107,17 +126,22 @@ def solve_qaoa(case: SchedulingCase, *, config: QAOAConfig | None = None,
         validation = validate_timetable(case, decoded.assignments)
         if validation.hard_violation_count:
             continue
+        feasible_shots += counts[key]
         score = score_soft_constraints(case.model_dump(), [a.model_dump() for a in decoded.assignments], weights=weights)
         if best is None or score.weighted_total < best[0].weighted_total:
             best = score, decoded.assignments, validation
 
-    metrics = {"simulator": "qiskit_statevector_sampler", "logical_qubits": n,
+    metrics = {"simulator": "qiskit_aer_sampler" if config.noise else "qiskit_statevector_sampler", "logical_qubits": n,
+               "noise_settings": config.noise.as_dict() if config.noise else IDEAL_NOISE_SETTINGS,
                "original_assignment_variables": encoding.original_variable_count,
                "qubo_variables": encoding.qubo.get_num_vars(), "auxiliary_variables": encoding.auxiliary_variable_count,
                "hard_penalty": encoding.hard_penalty, "soft_objective_upper_bound": encoding.soft_upper_bound,
-               "ising_offset": encoding.ising_offset, "optimizer_iterations": evaluations,
+               "ising_offset": encoding.ising_offset, "circuit_depth": circuit.depth(),
+               "optimizer_iterations": evaluations,
                "measurement_shots": config.shots, "measurement_counts": counts,
+               "feasible_shots": feasible_shots, "feasible_shot_rate": feasible_shots / config.shots,
                "best_measured_energy": float(min(encoding.energy(tuple(map(int, key))) for key in counts)),
+               "best_valid_score": best[0].weighted_total if best else None,
                "circuit_settings": {"algorithm": "qaoa", "repetitions": config.repetitions,
                                     "initial_parameters": initial.tolist(), "final_parameters": final_parameters.tolist(),
                                     "bit_order": "mapping_index_0_first"},
@@ -136,3 +160,14 @@ def solve_qaoa(case: SchedulingCase, *, config: QAOAConfig | None = None,
     return run("completed", {"outcome": "feasible", "assignments": assignments, "validation": validation,
                "optimality_proven": False, "score": {"total": score.weighted_total, "components": components},
                "quantum": metrics})
+
+
+def solve_qaoa_paired(case: SchedulingCase, *, config: QAOAConfig | None = None,
+                      noise: AerNoiseConfig | None = None) -> QAOAPairedRuns:
+    """Run matched ideal and noisy QAOA experiments for one scheduling case."""
+    config = config or QAOAConfig()
+    if config.noise is not None:
+        raise ValueError("paired QAOA config must not already include noise")
+    noise = noise or AerNoiseConfig()
+    return QAOAPairedRuns(solve_qaoa(case, config=replace(config, noise=None)),
+                          solve_qaoa(case, config=replace(config, noise=noise)))

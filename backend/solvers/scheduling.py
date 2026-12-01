@@ -7,8 +7,9 @@ from backend.core.case import SchedulingCase
 from backend.core.result import EligibilityReport, MethodEligibility, RunReason, SolverMethod, SolverRun
 from backend.solvers.classical.brute_force import DEFAULT_MAX_CANDIDATES, candidate_count, solve_brute_force
 from backend.solvers.classical.cp_sat import solve_cp_sat
-from backend.solvers.quantum.qaoa import solve_qaoa
-from backend.solvers.quantum.vqe import solve_vqe
+from backend.solvers.quantum.qaoa import QAOAConfig, solve_qaoa
+from backend.solvers.quantum.vqe import VQEConfig, solve_vqe
+from backend.solvers.quantum.noise import AerNoiseConfig
 
 QUANTUM_QUBIT_BUDGET = 16
 logger = logging.getLogger(__name__)
@@ -55,11 +56,15 @@ def assess_eligibility(case: SchedulingCase) -> EligibilityReport:
 
 
 
-def compare_methods(case: SchedulingCase, methods: list[SolverMethod]) -> list[SolverRun]:
+def compare_methods(case: SchedulingCase, methods: list[SolverMethod], *, noise: AerNoiseConfig | None = None) -> list[SolverRun]:
     """Run eligible methods in request order and keep independent outcomes."""
     eligibility = assess_eligibility(case)
-    solvers = {"cp_sat": solve_cp_sat, "exact_search": solve_brute_force,
-               "qaoa": solve_qaoa, "vqe": solve_vqe}
+    solvers = {
+        "cp_sat": solve_cp_sat,
+        "exact_search": solve_brute_force,
+        "qaoa": lambda scheduling_case: solve_qaoa(scheduling_case, config=QAOAConfig(noise=noise)),
+        "vqe": lambda scheduling_case: solve_vqe(scheduling_case, config=VQEConfig(noise=noise)),
+    }
     runs: list[SolverRun] = []
 
     for method in methods:
