@@ -21,11 +21,12 @@ export async function submitComparison(
   draft: Draft,
   methods: SolverMethod[],
   signal?: AbortSignal,
+  quantumNoise?: { model: 'depolarizing' | 'bit_flip' | 'phase_flip' | 'readout'; error_rate: number; readout_error: number },
 ): Promise<ComparisonJob> {
   const response = await fetch('/api/schedules/compare', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ case: toCase(draft), methods }),
+    body: JSON.stringify({ case: toCase(draft), methods, ...(quantumNoise ? { quantum_noise: quantumNoise } : {}) }),
     signal,
   })
   if (!response.ok) {

@@ -32,6 +32,11 @@ export function formatRuntime(milliseconds?: number | null) {
   return milliseconds < 1000 ? `${milliseconds} ms` : `${(milliseconds / 1000).toFixed(2)} s`
 }
 
+export function formatMetricValue(value: unknown) {
+  if (typeof value !== 'number' || Number.isInteger(value)) return String(value)
+  return value.toFixed(3).replace(/\.?0+$/, '')
+}
+
 export function humanize(key: string) {
   return key.replace(/_/g, ' ').replace(/\b\w/g, character => character.toUpperCase())
 }
