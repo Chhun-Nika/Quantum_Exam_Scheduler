@@ -88,7 +88,7 @@ export function App() {
   const showGenerate = () => { setComparison(undefined); window.scrollTo({ top: 0 }) }
   return <Workspace stage={stage} onConfigure={showConfigure}>
     {comparison
-      ? <ResultsPage response={comparison} onBack={showGenerate} />
+      ? <ResultsPage response={comparison} draft={draft} onBack={showGenerate} onConfigure={showConfigure} />
       : report
       ? <GeneratePage draft={draft} report={report} onBack={showConfigure}
           onComplete={response => { setComparison(response); window.scrollTo({ top: 0 }) }} />

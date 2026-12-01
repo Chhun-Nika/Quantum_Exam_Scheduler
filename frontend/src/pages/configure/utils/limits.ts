@@ -19,10 +19,18 @@ export const V1_LIMITS = {
 
 export function estimateLogicalQubits(draft: Draft) {
   const timeslots = draft.availability.flatMap(item => item.timeslots)
-  return draft.subjects.flatMap(subject => subject.sessions).reduce((total, session) => {
+  return draft.subjects.flatMap(subject => subject.sessions).reduce((total, session) =>
+    total + eligibleAssignmentsForSession(draft, session, timeslots), 0)
+}
+
+function eligibleAssignmentsForSession(
+  draft: Draft,
+  session: Draft['subjects'][number]['sessions'][number],
+  timeslots = draft.availability.flatMap(item => item.timeslots),
+) {
     const students = draft.groups.find(group => group.id === session.groupId)?.students ?? 0
     const teacher = draft.teachers.find(item => item.id === session.teacherId)
-    const eligibleAssignments = timeslots.reduce((count, timeslot) => {
+    return timeslots.reduce((count, timeslot) => {
       const slotAllowed = (session.allowedSlotIds == null || session.allowedSlotIds.includes(timeslot.id)) &&
         (teacher?.availableSlotIds == null || teacher.availableSlotIds.includes(timeslot.id))
       if (!slotAllowed) return count
@@ -30,6 +38,10 @@ export function estimateLogicalQubits(draft: Draft) {
         (session.allowedRoomIds == null || session.allowedRoomIds.includes(room.id)) &&
         (room.availableSlotIds == null || room.availableSlotIds.includes(timeslot.id))).length
     }, 0)
-    return total + eligibleAssignments
-  }, 0)
+}
+
+export function countSessionsWithoutEligibleAssignments(draft: Draft) {
+  const timeslots = draft.availability.flatMap(item => item.timeslots)
+  return draft.subjects.flatMap(subject => subject.sessions)
+    .filter(session => eligibleAssignmentsForSession(draft, session, timeslots) === 0).length
 }
