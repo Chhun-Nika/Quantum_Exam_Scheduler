@@ -55,19 +55,19 @@
   "slots": [
     {
       "id": "MON_09",
-      "day": "Monday",
+      "day": "mon",
       "start_time": "09:00",
       "end_time": "11:00"
     },
     {
       "id": "TUE_09",
-      "day": "Tuesday",
+      "day": "tue",
       "start_time": "09:00",
       "end_time": "11:00"
     },
     {
       "id": "WED_09",
-      "day": "Wednesday",
+      "day": "wed",
       "start_time": "09:00",
       "end_time": "11:00"
     }

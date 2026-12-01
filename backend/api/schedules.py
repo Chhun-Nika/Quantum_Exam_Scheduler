@@ -1,5 +1,5 @@
 from collections.abc import Awaitable, Callable
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.routing import APIRoute
@@ -9,6 +9,7 @@ from starlette.types import Message
 from backend.core.case import ContractModel, Objective, SchedulingCase
 from backend.core.result import EligibilityReport, SolverMethod, SolverRun
 from backend.solvers.scheduling import assess_eligibility, compare_methods
+from backend.solvers.quantum.noise import AerNoiseConfig, MAX_ERROR_RATE
 
 MAX_BODY_BYTES = 1_048_576
 MAX_SUBJECTS = 4
@@ -95,10 +96,32 @@ class EligibilityRequest(ContractModel):
     case: WebSchedulingCase
 
 
+class QuantumNoiseRequest(ContractModel):
+    """One optional gate-noise model shared by selected quantum solvers."""
+
+    model: Literal["ideal", "depolarizing", "bit_flip", "phase_flip", "readout"] = "ideal"
+    error_rate: Annotated[float, Field(ge=0, le=MAX_ERROR_RATE)] = 0.0
+    readout_error: Annotated[float, Field(ge=0, le=MAX_ERROR_RATE)] = 0.0
+
+    @model_validator(mode="after")
+    def check_ideal_settings(self) -> Self:
+        if self.model == "ideal" and (self.error_rate or self.readout_error):
+            raise ValueError("Ideal simulation must use zero error rates.")
+        if self.model == "readout" and self.readout_error:
+            raise ValueError("Readout simulation uses error_rate; do not also set readout_error.")
+        return self
+
+    def to_config(self) -> AerNoiseConfig | None:
+        if self.model == "ideal":
+            return None
+        return AerNoiseConfig(model=self.model, error_rate=self.error_rate, readout_error=self.readout_error)
+
+
 class CompareRequest(EligibilityRequest):
     methods: Annotated[
         list[SolverMethod], Field(min_length=1, max_length=4, json_schema_extra={"uniqueItems": True})
     ]
+    quantum_noise: QuantumNoiseRequest = Field(default_factory=QuantumNoiseRequest)
 
     @field_validator("methods")
     @classmethod
@@ -131,4 +154,4 @@ def check_eligibility(request: EligibilityRequest) -> EligibilityReport:
 def compare(request: CompareRequest) -> CompareResponse:
     """Run the selected scheduling methods on the same case."""
     case = SchedulingCase.model_validate(request.case.model_dump())
-    return CompareResponse(runs=compare_methods(case, request.methods))
+    return CompareResponse(runs=compare_methods(case, request.methods, noise=request.quantum_noise.to_config()))
