@@ -2,7 +2,8 @@ import { AnimateIcon, useAnimateIconContext } from '@animate-ui/react/icons'
 import { Menu as MenuPrimitive } from '@animate-ui/react/primitives/base-ui/menu'
 import {
   ArrowLeftRight, ArrowRight, Atom, BookOpen, Building2, Calendar, CalendarDays, Check, CircleCheck,
-  ChevronDown, Copy, Grid2X2, Clock, Info, Menu, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2,
+  ChevronDown, Copy, Grid2X2, Clock, Info, Menu, Monitor, Pencil, Plus, SlidersHorizontal, SlidersVertical, Trash2,
+  TriangleAlert,
   User, Users, X,
 } from 'lucide-react'
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
@@ -30,7 +31,9 @@ const icons = {
   clock: Clock,
   close: X,
   copy: Copy,
+  warning: TriangleAlert,
   menu: Menu,
+  monitor: Monitor,
 } as const
 
 export type IconName = keyof typeof icons
