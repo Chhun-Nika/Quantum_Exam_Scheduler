@@ -3,50 +3,25 @@
     {
       "id": "QC",
       "subject": "Quantum Computing",
-      "student_group_ids": ["G1", "G2"],
+      "student_group_ids": ["G1"],
       "teacher_id": "T1",
-      "headcount": 30,
-      "allowed_room_ids": ["R1"]
+      "headcount": 20
     },
     {
       "id": "ML",
       "subject": "Machine Learning",
-      "student_group_ids": ["G1"],
+      "student_group_ids": ["G2"],
       "teacher_id": "T2",
-      "headcount": 20,
-      "allowed_room_ids": ["R1"]
-    },
-    {
-      "id": "IR",
-      "subject": "Information Retrieval",
-      "student_group_ids": ["G2", "G3"],
-      "teacher_id": "T2",
-      "headcount": 25,
-      "allowed_room_ids": ["R1"]
-    },
-    {
-      "id": "SE",
-      "subject": "Software Engineering",
-      "student_group_ids": ["G3"],
-      "teacher_id": "T1",
-      "headcount": 15,
-      "allowed_room_ids": ["R2"]
+      "headcount": 20
     }
   ],
   "student_groups": [
     {"id": "G1", "student_count": 20},
-    {"id": "G2", "student_count": 10},
-    {"id": "G3", "student_count": 15}
+    {"id": "G2", "student_count": 20}
   ],
   "teachers": [
-    {
-      "id": "T1",
-      "preferred_slot_ids": ["MON_09"]
-    },
-    {
-      "id": "T2",
-      "preferred_slot_ids": ["MON_09"]
-    }
+    {"id": "T1", "preferred_slot_ids": ["MON_09"]},
+    {"id": "T2", "preferred_slot_ids": ["MON_13"]}
   ],
   "rooms": [
     {"id": "R1", "capacity": 30},
@@ -60,16 +35,15 @@
       "end_time": "11:00"
     },
     {
-      "id": "TUE_09",
-      "day": "tue",
-      "start_time": "09:00",
-      "end_time": "11:00"
-    },
-    {
-      "id": "WED_09",
-      "day": "wed",
-      "start_time": "09:00",
-      "end_time": "11:00"
+      "id": "MON_13",
+      "day": "mon",
+      "start_time": "13:00",
+      "end_time": "15:00"
     }
-  ]
+  ],
+  "soft_objectives": {
+    "s1": {"enabled": true, "weight": 5},
+    "s2": {"enabled": true, "weight": 5},
+    "s3": {"enabled": true, "weight": 5}
+  }
 }
