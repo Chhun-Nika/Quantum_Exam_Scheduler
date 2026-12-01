@@ -139,9 +139,6 @@ export function AvailabilityEditor({ availability, validDays, validSlots, onChan
   function toggleDay(day: Weekday) {
     const existing = availability.find(item => item.day === day)
     if (existing) {
-      if (existing.timeslots.length && !window.confirm(
-        `Remove ${weekdayLabel(day)} and all of its timeslots?`,
-      )) return
       onChange(sorted(availability.filter(item => item.day !== day)))
       return
     }

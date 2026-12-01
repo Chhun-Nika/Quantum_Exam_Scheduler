@@ -33,7 +33,10 @@ export type QuantumMetrics = {
   optimizer_iterations?: number | null
   measurement_shots?: number | null
   measurement_counts?: Record<string, number> | null
+  feasible_shots?: number | null
+  feasible_shot_rate?: number | null
   best_measured_energy?: number | null
+  best_valid_score?: number | null
   circuit_settings?: Record<string, unknown> | null
   optimizer_settings?: Record<string, unknown> | null
   sampling_seed?: number | null

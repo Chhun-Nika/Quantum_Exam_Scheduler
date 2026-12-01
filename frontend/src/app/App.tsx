@@ -23,10 +23,13 @@ export function App() {
   const [draft, setDraft] = useState(readDraft)
   const [storageUnavailable, setStorageUnavailable] = useState(false)
   const [report, setReport] = useState<EligibilityReport>()
+  const [qubitReport, setQubitReport] = useState<EligibilityReport>()
+  const [qubitLoading, setQubitLoading] = useState(false)
   const [comparison, setComparison] = useState<ComparisonJob>()
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
   const eligibilityRequest = useRef<AbortController | null>(null)
+  const qubitRequest = useRef<AbortController | null>(null)
   const state = validate(draft)
   const stage = comparison ? 'Results' : report ? 'Generate' : 'Configure'
 
@@ -48,14 +51,54 @@ export function App() {
     }
   }, [draft])
 
-  useEffect(() => () => eligibilityRequest.current?.abort(), [])
+  useEffect(() => () => {
+    eligibilityRequest.current?.abort()
+    qubitRequest.current?.abort()
+  }, [])
+
+  useEffect(() => {
+    qubitRequest.current?.abort()
+    if (!state.ready) {
+      setQubitReport(undefined)
+      setQubitLoading(false)
+      return
+    }
+
+    const controller = new AbortController()
+    qubitRequest.current = controller
+    setQubitLoading(true)
+    const timer = window.setTimeout(() => {
+      void checkEligibility(draft, controller.signal)
+        .then(eligibility => {
+          if (!controller.signal.aborted) {
+            setQubitReport(eligibility)
+            setQubitLoading(false)
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setQubitReport(undefined)
+            setQubitLoading(false)
+          }
+        })
+    }, 300)
+
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [draft, state.ready])
 
   function update(transform: (current: Draft) => Draft) {
     eligibilityRequest.current?.abort()
     eligibilityRequest.current = null
+    qubitRequest.current?.abort()
+    qubitRequest.current = null
     setChecking(false)
     setError('')
     setComparison(undefined)
+    setQubitReport(undefined)
+    setQubitLoading(false)
     setDraft(transform)
   }
 
@@ -94,6 +137,7 @@ export function App() {
       ? <GeneratePage draft={draft} report={report} onBack={showConfigure}
           onComplete={response => { setComparison(response); window.scrollTo({ top: 0 }) }} />
       : <ConfigurePage draft={draft} state={state} storageUnavailable={storageUnavailable}
-          pending={checking} error={error} update={update} onContinue={() => void continueToGenerate()} />}
+          pending={checking} error={error} eligibility={qubitReport} qubitLoading={qubitLoading} update={update}
+          onContinue={() => void continueToGenerate()} />}
   </Workspace>
 }

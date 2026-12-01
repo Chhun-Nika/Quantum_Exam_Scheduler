@@ -3,6 +3,7 @@ import { SummaryPanel } from './components/SummaryPanel'
 import { withAvailability } from './utils/draft'
 import type { ValidationState } from './utils/validation'
 import type { Draft } from '@/models/scheduling'
+import type { EligibilityReport } from '@/models/results'
 import { PreferencesEditor } from './components/Preferences'
 import { AvailabilityEditor, RoomsEditor } from './components/Resources'
 import { Directory, SessionsEditor } from './components/Sessions'
@@ -10,12 +11,14 @@ import { V1_LIMITS } from './utils/limits'
 
 type UpdateDraft = (transform: (current: Draft) => Draft) => void
 
-export function ConfigurePage({ draft, state, storageUnavailable, pending, error, update, onContinue }: {
+export function ConfigurePage({ draft, state, storageUnavailable, pending, error, eligibility, qubitLoading, update, onContinue }: {
   draft: Draft
   state: ValidationState
   storageUnavailable: boolean
   pending: boolean
   error: string
+  eligibility?: EligibilityReport
+  qubitLoading: boolean
   update: UpdateDraft
   onContinue: () => void
 }) {
@@ -76,7 +79,9 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
             }))} />
         </SectionCard>
       </div>
-      <SummaryPanel draft={draft} state={state} pending={pending} error={error} onContinue={onContinue} />
+      <SummaryPanel draft={draft} state={state} pending={pending} error={error} eligibility={eligibility}
+        qubitLoading={qubitLoading}
+        onContinue={onContinue} />
     </div>
   </>
 }

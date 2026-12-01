@@ -1,5 +1,5 @@
 import type { Draft } from '@/models/scheduling'
-import { estimateLogicalQubits, V1_LIMITS } from './limits'
+import { V1_LIMITS } from './limits'
 import { weekdays } from './weekdays'
 
 const isTime = (value: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
@@ -38,7 +38,6 @@ export function validate(draft: Draft) {
     draft.teachers.length <= V1_LIMITS.teachers && draft.rooms.length <= V1_LIMITS.rooms &&
     draft.availability.length <= V1_LIMITS.days && slots.length <= V1_LIMITS.totalTimeslots &&
     draft.availability.every(item => item.timeslots.length <= V1_LIMITS.timeslotsPerDay)
-  const logicalQubits = estimateLogicalQubits(draft)
   const capacityWarning = Math.max(0, ...draft.groups.map(group => group.students)) >
     Math.max(0, ...draft.rooms.map(room => room.capacity))
   return {
@@ -52,8 +51,6 @@ export function validate(draft: Draft) {
     ready: exams && rooms && daysValid && slotsValid && preferences && inputLimits,
     sessions: sessions.length,
     slotsTotal: slots.length,
-    logicalQubits,
-    quantumEligible: logicalQubits <= V1_LIMITS.quantumQubits,
   }
 }
 

@@ -4,7 +4,7 @@ import {
   Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
 import { Button, Dropdown, Icon } from '@/components/ui'
-import type { ComparisonJob, SolverRun } from '@/models/results'
+import type { ComparisonJob, QuantumMetrics, SolverRun } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
 import { getComparison, submitComparison } from '@/services/api'
 import {
@@ -329,7 +329,10 @@ function NoiseRateSlider({ label, value, onChange }: {
   </div>
 }
 
-function QuantumPanel({ runs, draft, onBack }: { runs: SolverRun[]; draft: Draft; onBack: () => void }) {
+function QuantumPanel({ runs, draft, selectedMethod: selectedMethodFromResults, onSelectMethod, onBack }: {
+  runs: SolverRun[]; draft: Draft; selectedMethod?: QuantumMethod
+  onSelectMethod: (method: QuantumMethod) => void; onBack: () => void
+}) {
   const quantumRuns = runs.filter(run => methodDetails[run.method].kind === 'quantum') as (SolverRun & { method: QuantumMethod })[]
   const [selectedMethod, setSelectedMethod] = useState<QuantumMethod>(
     quantumRuns.find(run => run.method === 'qaoa')?.method ?? quantumRuns[0]?.method ?? 'qaoa',
@@ -349,6 +352,12 @@ function QuantumPanel({ runs, draft, onBack }: { runs: SolverRun[]; draft: Draft
       setSelectedMethod(quantumRuns[0].method)
     }
   }, [quantumRuns, selectedMethod])
+
+  useEffect(() => {
+    if (selectedMethodFromResults && quantumRuns.some(run => run.method === selectedMethodFromResults)) {
+      setSelectedMethod(selectedMethodFromResults)
+    }
+  }, [quantumRuns, selectedMethodFromResults])
 
   function updateNoiseSettings(method: QuantumMethod, update: Partial<NoiseSettings>) {
     noiseControllers.current[method]?.abort()
@@ -414,16 +423,17 @@ function QuantumPanel({ runs, draft, onBack }: { runs: SolverRun[]; draft: Draft
     <div className="quantum-solver-tabs" role="tablist" aria-label="Quantum algorithms">{quantumMethods.map(method => {
       const run = quantumRuns.find(item => item.method === method)
       return <button type="button" role="tab" aria-selected={selectedRun.method === method} key={method}
-        disabled={!run} onClick={() => run && setSelectedMethod(method)}>{methodDetails[method].name}</button>
+        disabled={!run} onClick={() => {
+          if (!run) return
+          setSelectedMethod(method)
+          onSelectMethod(method)
+        }}>{methodDetails[method].name}</button>
     })}</div>
     <div className="quantum-results">
       <section className="quantum-result" role="tabpanel" aria-label={`${methodDetails[selectedRun.method].name} analysis`}>
         <header><strong>{methodDetails[selectedRun.method].name}</strong><span className={`table-status ${runStatus(selectedRun).tone}`}>{runStatus(selectedRun).label}</span></header>
       {selectedRun.result?.quantum ? <>
-      <dl className="quantum-metric-grid">{Object.entries(selectedRun.result.quantum).flatMap(([key, value]) => {
-        if (value == null || typeof value === 'object') return []
-        return [<div key={key}><dt>{humanize(key)}</dt><dd>{formatMetricValue(value)}</dd></div>]
-      })}</dl>
+      <QuantumMetricsDisplay metrics={selectedRun.result.quantum} />
       {idealCounts && <MeasurementChart counts={idealCounts} title="Ideal simulation"
         description="Top ten measured states from the ideal simulator without a noise model."
         className="ideal-measurement-chart" />}
@@ -462,6 +472,30 @@ function QuantumPanel({ runs, draft, onBack }: { runs: SolverRun[]; draft: Draft
       </section>
     </div>
   </section>
+}
+
+function QuantumMetricsDisplay({ metrics }: { metrics: QuantumMetrics }) {
+  const simulatorLabels: Record<string, string> = {
+    qiskit_statevector: 'Ideal statevector',
+    qiskit_statevector_sampler: 'Ideal statevector sampler',
+    qiskit_aer: 'Qiskit Aer noisy simulator',
+    qiskit_aer_sampler: 'Qiskit Aer noisy sampler',
+  }
+  const feasibleShots = metrics.feasible_shots != null && metrics.measurement_shots != null
+    ? `${metrics.feasible_shots.toLocaleString()} / ${metrics.measurement_shots.toLocaleString()} (${formatNoiseRate(metrics.feasible_shot_rate ?? 0)})`
+    : null
+  const primary = [
+    ['Simulator', metrics.simulator ? simulatorLabels[metrics.simulator] ?? metrics.simulator : null],
+    ['Logical qubits', metrics.logical_qubits],
+    ['Circuit depth', metrics.circuit_depth],
+    ['Measurement shots', metrics.measurement_shots],
+    ['Feasible shots', feasibleShots],
+    ['Best valid score', metrics.best_valid_score],
+  ] as const
+  return <>
+    <dl className="quantum-metric-grid">{primary.filter(([, value]) => value != null).map(([label, value]) =>
+      <div key={label}><dt>{label}</dt><dd>{typeof value === 'number' ? formatMetricValue(value) : value}</dd></div>)}</dl>
+  </>
 }
 
 function PairedMeasurementChart({ idealCounts, noisyCounts, settings }: {
@@ -563,6 +597,8 @@ export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: 
   const [selectedId, setSelectedId] = useState(query.solver ?? defaultRun?.run_id)
   const [detailRun, setDetailRun] = useState<SolverRun>()
   const selected = validRuns.find(run => run.run_id === selectedId) ?? defaultRun
+  const selectedQuantumMethod = selected?.method === 'qaoa' || selected?.method === 'vqe'
+    ? selected.method : undefined
   const inspectionRef = useRef<HTMLDivElement>(null)
   const active = response.state === 'queued' || response.state === 'running'
 
@@ -624,7 +660,12 @@ export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: 
       <div ref={inspectionRef}>
         {tab === 'timetable' && selected && <TimetablePanel runs={validRuns} selected={selected} draft={draft} />}
         {tab === 'comparison' && <ComparisonPanel runs={response.runs} selectedId={selected?.run_id} onSelect={run => select(run, true)} />}
-        {tab === 'quantum' && <QuantumPanel runs={response.runs} draft={draft} onBack={onBack} />}
+        {tab === 'quantum' && <QuantumPanel runs={response.runs} draft={draft}
+          selectedMethod={selectedQuantumMethod}
+          onSelectMethod={method => {
+            const run = validRuns.find(item => item.method === method)
+            if (run) setSelectedId(run.run_id)
+          }} onBack={onBack} />}
       </div>
     </> : active ? <PendingResults />
       : <NoResults runs={response.runs} onConfigure={onConfigure} onBack={onBack} />}

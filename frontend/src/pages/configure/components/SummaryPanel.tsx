@@ -1,15 +1,18 @@
 import { Button, Icon } from '@/components/ui'
 import type { IconName } from '@/components/ui'
 import type { Draft } from '@/models/scheduling'
+import type { EligibilityReport } from '@/models/results'
 import type { ValidationState } from '../utils/validation'
 import { V1_LIMITS } from '../utils/limits'
 
 type SummaryRow = { label: string; value: number | string; icon: IconName; muted?: boolean }
 
-export function SummaryPanel({ draft, state, pending, error, onContinue }: {
-  draft: Draft; state: ValidationState; pending: boolean; error: string; onContinue: () => void
+export function SummaryPanel({ draft, state, pending, error, eligibility, qubitLoading, onContinue }: {
+  draft: Draft; state: ValidationState; pending: boolean; error: string
+  eligibility?: EligibilityReport; qubitLoading: boolean; onContinue: () => void
 }) {
   const preferences = Object.values(draft.preferences).filter(item => item.enabled).length
+  const quantumEligible = eligibility?.methods.qaoa.eligible && eligibility.methods.vqe.eligible
   const groups: { title: string; rows: SummaryRow[] }[] = [
     { title: 'Scenario', rows: [
       { label: 'Student groups', value: draft.groups.length, icon: 'users' },
@@ -36,10 +39,14 @@ export function SummaryPanel({ draft, state, pending, error, onContinue }: {
         <dd className={row.muted ? 'summary-value-muted' : ''}>{row.value}</dd>
       </div>)}</dl>
     </section>)}
-    <div className={`qubit-indicator ${state.quantumEligible ? '' : 'qubit-indicator-over'}`}>
+    <div className={`qubit-indicator ${eligibility && !quantumEligible ? 'qubit-indicator-over' : ''}`}>
       <span><Icon name="atom" size={17} /> Quantum requirement</span>
-      <strong>{state.logicalQubits} / {V1_LIMITS.quantumQubits} qubits</strong>
-      {!state.quantumEligible && <small>QAOA and VQE will be unavailable. Classical methods remain available.</small>}
+      {eligibility
+        ? <strong>{eligibility.logical_qubits} / {eligibility.quantum_qubit_budget} qubits</strong>
+        : qubitLoading
+        ? <strong className="qubit-loading"><span className="result-spinner" aria-hidden="true" /> Loading…</strong>
+        : <strong>— / {V1_LIMITS.quantumQubits} qubits</strong>}
+      {eligibility && !quantumEligible && <small>QAOA and VQE will be unavailable. Classical methods remain available.</small>}
     </div>
     <div className={`summary-validation ${state.ready ? '' : 'summary-warning'}`}>
       <Icon name={state.ready ? 'checkCircle' : 'info'} size={16} />

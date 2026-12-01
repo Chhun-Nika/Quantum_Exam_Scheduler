@@ -17,12 +17,6 @@ export const V1_LIMITS = {
   quantumQubits: 16,
 } as const
 
-export function estimateLogicalQubits(draft: Draft) {
-  const timeslots = draft.availability.flatMap(item => item.timeslots)
-  return draft.subjects.flatMap(subject => subject.sessions).reduce((total, session) =>
-    total + eligibleAssignmentsForSession(draft, session, timeslots), 0)
-}
-
 function eligibleAssignmentsForSession(
   draft: Draft,
   session: Draft['subjects'][number]['sessions'][number],
