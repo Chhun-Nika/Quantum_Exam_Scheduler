@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Bar, BarChart, CartesianGrid, Cell, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { Button, Icon } from '@/components/ui'
-import type { ComparisonJob, SolverMethod, SolverRun } from '@/models/results'
+import { Button, Dropdown, Icon } from '@/components/ui'
+import type { ComparisonJob, SolverRun } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
-import { getComparison } from '@/services/api'
+import { getComparison, submitComparison } from '@/services/api'
 import {
   formatMetricValue, formatRuntime, humanize, isValidRun, methodDetails, runStatus,
   timetableSessions, weekdayNames,
@@ -20,7 +20,20 @@ const tabs: { id: Tab; label: string; icon: 'calendarDays' | 'swap' | 'atom' }[]
   { id: 'quantum', label: 'Quantum analysis', icon: 'atom' },
 ]
 const subjectColors = ['blue', 'purple', 'amber', 'green', 'rose', 'teal']
-const quantumMethods: SolverMethod[] = ['qaoa', 'vqe']
+const quantumMethods = ['qaoa', 'vqe'] as const
+type QuantumMethod = typeof quantumMethods[number]
+type NoiseExperiment = { state: 'running' | 'complete' | 'error'; run?: SolverRun; message?: string }
+type NoiseModel = 'depolarizing' | 'bit_flip' | 'phase_flip' | 'readout'
+type NoiseSettings = { model: NoiseModel; errorRate: number; readoutError: number }
+const noiseModelLabels: Record<NoiseModel, string> = {
+  depolarizing: 'Depolarizing', bit_flip: 'Bit flip', phase_flip: 'Phase flip', readout: 'Readout',
+}
+const noiseModelOptions = Object.entries(noiseModelLabels).map(([value, label]) => ({ value, label }))
+const defaultNoiseSettings = (): NoiseSettings => ({ model: 'depolarizing', errorRate: 0.01, readoutError: 0 })
+
+function formatNoiseRate(value: number) {
+  return `${Number((value * 100).toFixed(1))}%`
+}
 
 function readQuery(response: ComparisonJob) {
   const query = new URLSearchParams(window.location.search)
@@ -299,22 +312,103 @@ function RuntimeBarChart({ runs }: { runs: SolverRun[] }) {
   </section>
 }
 
-function QuantumPanel({ runs, onBack }: { runs: SolverRun[]; onBack: () => void }) {
-  const quantumRuns = runs.filter(run => methodDetails[run.method].kind === 'quantum')
-  const [selectedMethod, setSelectedMethod] = useState<SolverRun['method']>(
+function NoiseRateSlider({ label, value, onChange }: {
+  label: string; value: number; onChange: (value: number) => void
+}) {
+  const progress = `${value / 0.05 * 100}%`
+  return <div className="quantum-noise-rate">
+    <div><label htmlFor={`noise-${label.replaceAll(' ', '-').toLowerCase()}`}>{label}</label>
+      <span>{formatNoiseRate(value)}</span></div>
+    <div className="slider">
+      <input id={`noise-${label.replaceAll(' ', '-').toLowerCase()}`} type="range" min={0} max={0.05} step={0.001}
+        value={value} aria-valuetext={formatNoiseRate(value)}
+        style={{ '--slider-progress': progress } as React.CSSProperties}
+        onChange={event => onChange(Number(event.target.value))} />
+      <span className="slider-bounds"><span>0%</span><span>5%</span></span>
+    </div>
+  </div>
+}
+
+function QuantumPanel({ runs, draft, onBack }: { runs: SolverRun[]; draft: Draft; onBack: () => void }) {
+  const quantumRuns = runs.filter(run => methodDetails[run.method].kind === 'quantum') as (SolverRun & { method: QuantumMethod })[]
+  const [selectedMethod, setSelectedMethod] = useState<QuantumMethod>(
     quantumRuns.find(run => run.method === 'qaoa')?.method ?? quantumRuns[0]?.method ?? 'qaoa',
   )
+  const [noiseExperiments, setNoiseExperiments] = useState<Partial<Record<QuantumMethod, NoiseExperiment>>>({})
+  const [noiseSettings, setNoiseSettings] = useState<Record<QuantumMethod, NoiseSettings>>({
+    qaoa: defaultNoiseSettings(), vqe: defaultNoiseSettings(),
+  })
+  const noiseControllers = useRef<Partial<Record<QuantumMethod, AbortController>>>({})
+
+  useEffect(() => () => {
+    Object.values(noiseControllers.current).forEach(controller => controller?.abort())
+  }, [])
+
   useEffect(() => {
     if (quantumRuns.length && !quantumRuns.some(run => run.method === selectedMethod)) {
       setSelectedMethod(quantumRuns[0].method)
     }
   }, [quantumRuns, selectedMethod])
+
+  function updateNoiseSettings(method: QuantumMethod, update: Partial<NoiseSettings>) {
+    noiseControllers.current[method]?.abort()
+    setNoiseSettings(current => ({ ...current, [method]: { ...current[method], ...update } }))
+    setNoiseExperiments(current => {
+      const next = { ...current }
+      delete next[method]
+      return next
+    })
+  }
+
+  async function runWithNoise(method: QuantumMethod) {
+    noiseControllers.current[method]?.abort()
+    const controller = new AbortController()
+    noiseControllers.current[method] = controller
+    setNoiseExperiments(current => ({ ...current, [method]: { state: 'running' } }))
+    try {
+      const settings = noiseSettings[method]
+      let job = await submitComparison(draft, [method], controller.signal, {
+        model: settings.model,
+        error_rate: settings.errorRate,
+        readout_error: settings.model === 'readout' ? 0 : settings.readoutError,
+      })
+      while (job.state === 'queued' || job.state === 'running') {
+        const run = job.runs.find(item => item.method === method)
+        setNoiseExperiments(current => ({ ...current, [method]: { state: 'running', run } }))
+        await new Promise(resolve => window.setTimeout(resolve, 1000))
+        if (controller.signal.aborted) return
+        job = await getComparison(job.job_id, controller.signal)
+      }
+      const run = job.runs.find(item => item.method === method)
+      setNoiseExperiments(current => ({
+        ...current,
+        [method]: run
+          ? { state: 'complete', run }
+          : { state: 'error', message: 'The noisy simulation returned no solver result.' },
+      }))
+    } catch (failure) {
+      if (controller.signal.aborted) return
+      setNoiseExperiments(current => ({
+        ...current,
+        [method]: {
+          state: 'error',
+          message: failure instanceof TypeError ? 'Could not reach the scheduling API.'
+            : failure instanceof Error ? failure.message : 'The noisy simulation could not be completed.',
+        },
+      }))
+    }
+  }
+
   if (!quantumRuns.length) return <section className="results-card result-empty" role="tabpanel">
     <span className="quantum-icon-chip"><Icon name="atom" size={26} /></span><h2>No quantum results to analyze</h2>
     <p>Quantum algorithms were not selected, were unavailable, or did not return analysis data.</p>
     <Button variant="text" onClick={onBack}>Back to Generate</Button>
   </section>
   const selectedRun = quantumRuns.find(run => run.method === selectedMethod) ?? quantumRuns[0]
+  const noiseExperiment = noiseExperiments[selectedRun.method]
+  const selectedNoiseSettings = noiseSettings[selectedRun.method]
+  const idealCounts = selectedRun.result?.quantum?.measurement_counts
+  const noisyCounts = noiseExperiment?.run?.result?.quantum?.measurement_counts
   return <section className="results-card" role="tabpanel" aria-label="Quantum analysis">
     <Header icon="atom" title="Quantum analysis" subtitle="Inspect the quantum metrics returned by each solver." />
     <div className="quantum-solver-tabs" role="tablist" aria-label="Quantum algorithms">{quantumMethods.map(method => {
@@ -330,22 +424,95 @@ function QuantumPanel({ runs, onBack }: { runs: SolverRun[]; onBack: () => void 
         if (value == null || typeof value === 'object') return []
         return [<div key={key}><dt>{humanize(key)}</dt><dd>{formatMetricValue(value)}</dd></div>]
       })}</dl>
-      {selectedRun.result.quantum.measurement_counts && <MeasurementChart counts={selectedRun.result.quantum.measurement_counts} />}
+      {idealCounts && <MeasurementChart counts={idealCounts} title="Ideal simulation"
+        description="Top ten measured states from the ideal simulator without a noise model."
+        className="ideal-measurement-chart" />}
       </> : <div className="quantum-run-empty"><p>{selectedRun.reason?.message ?? 'No quantum analysis data was returned for this solver.'}</p></div>}
+      <div className="quantum-noise-runner">
+        <div className="quantum-noise-heading"><strong>Noisy simulation</strong>
+          <span>Choose a Qiskit Aer noise model and error rate, then compare it with the ideal run.</span></div>
+        <fieldset className={`quantum-noise-controls${selectedNoiseSettings.model === 'readout' ? ' no-readout' : ''}`}
+          disabled={noiseExperiment?.state === 'running'}>
+          <div className="quantum-noise-model"><span>Noise model</span>
+            <Dropdown label="Noise model" value={selectedNoiseSettings.model} placeholder="Choose a noise model"
+              emptyMessage="No noise models are available." options={noiseModelOptions}
+              onChange={value => updateNoiseSettings(selectedRun.method, { model: value as NoiseModel })} />
+          </div>
+          <NoiseRateSlider label="Error rate" value={selectedNoiseSettings.errorRate}
+            onChange={value => updateNoiseSettings(selectedRun.method, { errorRate: value })} />
+          {selectedNoiseSettings.model !== 'readout' && <NoiseRateSlider label="Readout error"
+            value={selectedNoiseSettings.readoutError}
+            onChange={value => updateNoiseSettings(selectedRun.method, { readoutError: value })} />}
+        </fieldset>
+        <Button variant="primary" disabled={noiseExperiment?.state === 'running'}
+          onClick={() => void runWithNoise(selectedRun.method)}>
+          {noiseExperiment?.state === 'running' ? <><span className="result-spinner" /> Running with noise</> : `Run ${methodDetails[selectedRun.method].name} with noise`}
+        </Button>
+      </div>
+      {idealCounts && noisyCounts && <PairedMeasurementChart idealCounts={idealCounts} noisyCounts={noisyCounts}
+        settings={selectedNoiseSettings} />}
+      {!idealCounts && noisyCounts && <MeasurementChart counts={noisyCounts} title="Noisy measurement histogram"
+        description="Top ten states after applying 1% depolarizing noise." />}
+      {noiseExperiment?.state === 'complete' && !noisyCounts && <div className="quantum-noise-error" role="status">
+        <Icon name="warning" size={16} /> {noiseExperiment.run?.reason?.message ?? 'The noisy run returned no measurement data.'}
+      </div>}
+      {noiseExperiment?.state === 'error' && <div className="quantum-noise-error" role="alert">
+        <Icon name="warning" size={16} /> {noiseExperiment.message}
+      </div>}
       </section>
     </div>
   </section>
 }
 
-function MeasurementChart({ counts }: { counts: Record<string, number> }) {
+function PairedMeasurementChart({ idealCounts, noisyCounts, settings }: {
+  idealCounts: Record<string, number>; noisyCounts: Record<string, number>; settings: NoiseSettings
+}) {
+  const data = Object.entries(noisyCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([state, noisy]) => ({ state, ideal: idealCounts[state] ?? 0, noisy }))
+
+  return <section className="measurement-chart paired-measurement-chart">
+    <h3>Ideal and noisy measurement comparison</h3>
+    <p>Comparing the noisy run's top ten states with their matching ideal counts using {noiseModelLabels[settings.model].toLowerCase()} noise at {formatNoiseRate(settings.errorRate)}
+      {settings.model !== 'readout' && settings.readoutError > 0
+        ? ` plus ${formatNoiseRate(settings.readoutError)} readout error` : ''}.</p>
+    <div className="measurement-chart-canvas">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} barGap={3} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
+          <CartesianGrid vertical={false} stroke="#eef1ef" />
+          <XAxis dataKey="state" axisLine={false} tickLine={false}
+            tick={{ fill: '#5c6b64', fontSize: 11, fontFamily: 'monospace' }} />
+          <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={44}
+            tick={{ fill: '#8a978f', fontSize: 11 }} />
+          <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => Number(value).toLocaleString()}
+            labelFormatter={label => `State ${label}`}
+            contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
+          <Legend verticalAlign="top" align="right" iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+          <Bar dataKey="ideal" name="Ideal" fill="#31572C" radius={[5, 5, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+            <LabelList dataKey="ideal" position="top" fill="#31572C" fontSize={10.5} fontWeight={600} />
+          </Bar>
+          <Bar dataKey="noisy" name="Noisy" fill="#90A955" radius={[5, 5, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+            <LabelList dataKey="noisy" position="top" fill="#667A3D" fontSize={10.5} fontWeight={600} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  </section>
+}
+
+function MeasurementChart({ counts, title = 'Final measurement distribution',
+  description = 'Showing the ten most frequently measured quantum states.', className = '' }: {
+  counts: Record<string, number>; title?: string; description?: string; className?: string
+}) {
   const data = Object.entries(counts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([state, count]) => ({ state, count }))
 
-  return <section className="measurement-chart">
-    <h3>Final measurement distribution</h3>
-    <p>Showing the ten most frequently measured quantum states.</p>
+  return <section className={`measurement-chart ${className}`}>
+    <h3>{title}</h3>
+    <p>{description}</p>
     <div className="measurement-chart-canvas">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
@@ -457,7 +624,7 @@ export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: 
       <div ref={inspectionRef}>
         {tab === 'timetable' && selected && <TimetablePanel runs={validRuns} selected={selected} draft={draft} />}
         {tab === 'comparison' && <ComparisonPanel runs={response.runs} selectedId={selected?.run_id} onSelect={run => select(run, true)} />}
-        {tab === 'quantum' && <QuantumPanel runs={response.runs} onBack={onBack} />}
+        {tab === 'quantum' && <QuantumPanel runs={response.runs} draft={draft} onBack={onBack} />}
       </div>
     </> : active ? <PendingResults />
       : <NoResults runs={response.runs} onConfigure={onConfigure} onBack={onBack} />}
