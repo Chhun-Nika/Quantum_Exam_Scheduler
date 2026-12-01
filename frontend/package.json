@@ -16,10 +16,12 @@
     "@base-ui/react": "^1.9.0",
     "@hugeicons/core-free-icons": "^4.4.0",
     "@hugeicons/react": "^1.1.10",
+    "jspdf": "^4.2.1",
     "lucide-react": "^1.84.0",
     "motion": "^14.14.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@types/react": "^19.2.0",

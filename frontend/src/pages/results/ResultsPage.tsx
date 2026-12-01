@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from 'recharts'
 import { Button, Icon } from '@/components/ui'
-import type { ComparisonJob, SolverRun } from '@/models/results'
+import type { ComparisonJob, SolverMethod, SolverRun } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
 import { getComparison } from '@/services/api'
 import {
-  flatMetrics, formatRuntime, humanize, isValidRun, methodDetails, runStatus,
+  formatMetricValue, formatRuntime, humanize, isValidRun, methodDetails, runStatus,
   timetableSessions, weekdayNames,
 } from './utils/result-view'
+import { exportTimetablePdf } from './utils/export-pdf'
 
 type Tab = 'timetable' | 'comparison' | 'quantum'
 const tabs: { id: Tab; label: string; icon: 'calendarDays' | 'swap' | 'atom' }[] = [
@@ -15,6 +20,7 @@ const tabs: { id: Tab; label: string; icon: 'calendarDays' | 'swap' | 'atom' }[]
   { id: 'quantum', label: 'Quantum analysis', icon: 'atom' },
 ]
 const subjectColors = ['blue', 'purple', 'amber', 'green', 'rose', 'teal']
+const quantumMethods: SolverMethod[] = ['qaoa', 'vqe']
 
 function readQuery(response: ComparisonJob) {
   const query = new URLSearchParams(window.location.search)
@@ -47,20 +53,23 @@ function SolverCard({ run, selected, onSelect, onDetails }: {
     <span className={`solver-result-top ${details.kind}`}>
       <span className="solver-result-title"><span><strong>{details.name}</strong></span>
         <small>{details.kind === 'quantum' ? 'Quantum solver' : 'Classical solver'}</small></span>
-      {selected && <span className="selected-pill"><Icon name="check" size={11} /> Selected</span>}
+      {selected && <span className="selected-pill" aria-label="Selected solver" title="Selected">
+        <Icon name="check" size={13} strokeWidth={2.8} />
+      </span>}
     </span>
-    <span className={`solver-status ${status.tone}`}>
-      {status.label === 'Running...' ? <span className="result-spinner" /> : <span className="solver-status-dot" />}
+    <span className={`solver-status ${status.tone}${status.tone === 'success' ? ' result-status-pill' : ''}`}>
+      {status.label === 'Running...' ? <span className="result-spinner" />
+        : status.tone !== 'success' && <span className="solver-status-dot" />}
       {status.label}
       {run.progress && <small>{run.progress.current_iteration}{run.progress.max_iterations ? ` / ${run.progress.max_iterations}` : ''}</small>}
     </span>
     <span className="solver-metrics">
-      <span><small>Soft cost</small><strong>{run.result?.score?.total ?? '—'}</strong></span>
+      <span><small>Soft cost</small><strong>{run.result?.score?.total == null ? '—' : formatMetricValue(run.result.score.total)}</strong></span>
       <span><small>Runtime</small><strong>{formatRuntime(run.elapsed_ms)}</strong></span>
     </span>
-    <span className="solver-card-action" onClick={event => { if (!valid) { event.stopPropagation(); onDetails() } }}>
-      {valid ? 'Inspect timetable' : 'View details'} <Icon name="right" size={14} />
-    </span>
+    {!valid && <span className="solver-card-action" onClick={event => { event.stopPropagation(); onDetails() }}>
+      View details <Icon name="right" size={14} />
+    </span>}
   </button>
 }
 
@@ -98,28 +107,21 @@ function ResultTabs({ active, onChange }: { active: Tab; onChange: (tab: Tab) =>
     </button>)}</div>
 }
 
-function SolverSelect({ runs, value, onChange, exclude }: {
-  runs: SolverRun[]; value: string; onChange: (id: string) => void; exclude?: string
-}) {
-  return <select className="result-solver-select" aria-label="Selected solver" value={value}
-    onChange={event => onChange(event.target.value)}>
-    {runs.filter(run => run.run_id !== exclude).map(run => <option value={run.run_id} key={run.run_id}>
-      {methodDetails[run.method].name}
-    </option>)}
-  </select>
-}
-
 function TimetableGrid({ run, draft, differences = new Set<string>(), scrollRef, onScroll }: {
   run: SolverRun; draft: Draft; differences?: Set<string>;
-  scrollRef?: React.RefObject<HTMLDivElement | null>; onScroll?: React.UIEventHandler<HTMLDivElement>
+  scrollRef?: React.RefCallback<HTMLDivElement>; onScroll?: React.UIEventHandler<HTMLDivElement>
 }) {
+  const [tooltip, setTooltip] = useState<{ text: string; top: number; left: number }>()
   const sessions = timetableSessions(run, draft)
   const subjects = [...new Map(sessions.map(session => [session.subjectId, { id: session.subjectId, name: session.name }])).values()]
   const times = [...new Map(draft.availability.flatMap(day => day.timeslots.map(slot =>
     [`${slot.start}-${slot.end}`, { start: slot.start, end: slot.end }] as const))).values()]
     .sort((a, b) => a.start.localeCompare(b.start))
   return <>
-    <div className="timetable-scroll" ref={scrollRef} onScroll={onScroll}>
+    <div className="timetable-scroll" ref={scrollRef} onScroll={event => {
+      setTooltip(undefined)
+      onScroll?.(event)
+    }}>
       <table className="timetable-grid">
         <thead><tr><th scope="col">Time</th>{draft.availability.map(day =>
           <th scope="col" key={day.day}>{weekdayNames[day.day]}</th>)}</tr></thead>
@@ -129,9 +131,20 @@ function TimetableGrid({ run, draft, differences = new Set<string>(), scrollRef,
             const cells = sessions.filter(session => session.day === day.day && session.start === time.start && session.end === time.end)
             return <td key={day.day}><div className="session-stack">{cells.map(session => {
               const color = subjectColors[Math.max(0, draft.subjects.findIndex(subject => subject.id === session.subjectId)) % subjectColors.length]
+              const detail = `${session.name} · ${session.group} · ${session.teacher} · ${session.room} · ${weekdayNames[session.day]} ${session.start}–${session.end} · ${session.students} students`
+              const showTooltip = (element: HTMLButtonElement) => {
+                const rect = element.getBoundingClientRect()
+                const width = 260
+                const estimatedHeight = 92
+                const top = rect.bottom + 8 + estimatedHeight < window.innerHeight
+                  ? rect.bottom + 8 : Math.max(12, rect.top - estimatedHeight - 8)
+                const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
+                setTooltip({ text: detail, top, left })
+              }
               return <button key={session.id} type="button" className={`session-block subject-${color}${differences.has(session.id) ? ' differs' : ''}`}
                 aria-label={`${session.name}, ${session.group}, ${session.room}, ${session.teacher}`}
-                data-detail={`${session.name} · ${session.group} · ${session.teacher} · ${session.room} · ${weekdayNames[session.day]} ${session.start}–${session.end} · ${session.students} students`}>
+                onMouseEnter={event => showTooltip(event.currentTarget)} onMouseLeave={() => setTooltip(undefined)}
+                onFocus={event => showTooltip(event.currentTarget)} onBlur={() => setTooltip(undefined)}>
                 <small>{session.code}</small><strong>{session.name}</strong><span>{session.group}</span>
                 <footer><span><Icon name="building" size={13} /> {session.room}</span><span><Icon name="user" size={13} /> {session.teacher}</span></footer>
               </button>
@@ -144,65 +157,86 @@ function TimetableGrid({ run, draft, differences = new Set<string>(), scrollRef,
       const color = subjectColors[Math.max(0, draft.subjects.findIndex(item => item.id === subject.id)) % subjectColors.length]
       return <span key={subject.id}><i className={`legend-${color}`} /> {subject.name}</span>
     })}</div>
+    {tooltip && createPortal(<div className="timetable-session-tooltip" role="tooltip"
+      style={{ top: tooltip.top, left: tooltip.left }}>{tooltip.text}</div>, document.body)}
   </>
 }
 
-function MetricsBar({ run, draft, runs, onSelect, compact = false }: {
-  run: SolverRun; draft: Draft; runs: SolverRun[]; onSelect: (id: string) => void; compact?: boolean
-}) {
-  const [expanded, setExpanded] = useState(false)
-  const assignments = run.result?.assignments?.length ?? 0
-  const violations = run.result?.validation?.hard_violation_count ?? run.result?.candidate_validation?.hard_violation_count ?? 0
+function MetricsBar({ run, compact = false }: { run: SolverRun; compact?: boolean }) {
+  const status = runStatus(run)
   return <div className={`result-metrics-bar${compact ? ' compact' : ''}`}>
     <div className={`selected-solver-label ${methodDetails[run.method].kind}`}>
-      <span className="solver-result-icon"><Icon name={methodDetails[run.method].kind === 'quantum' ? 'atom' : 'monitor'} size={18} /></span>
-      <span><small>Selected solver</small><SolverSelect runs={runs} value={run.run_id} onChange={onSelect} /></span>
+      <span><small>{compact ? 'Solver' : 'Selected solver'}</small>
+        <strong className="selected-solver-name">{methodDetails[run.method].name}</strong>
+      </span>
     </div>
-    <div className="inspection-metric"><small>Scheduled exams</small><strong>{assignments} / {draft.subjects.reduce((sum, subject) => sum + subject.sessions.length, 0)}</strong></div>
-    <div className="inspection-metric"><small>Hard violations</small><strong className={violations ? 'metric-error' : ''}>{violations}</strong></div>
-    <div className="inspection-metric"><small>Soft cost</small><strong>{run.result?.score?.total ?? '—'}</strong></div>
-    <div className="inspection-metric"><small>Feasibility</small><strong className={`feasibility-pill ${isValidRun(run) ? 'valid' : 'invalid'}`}>{isValidRun(run) ? 'Valid' : 'Invalid'}</strong></div>
-    {!compact && <Button variant="text" className="more-metrics" onClick={() => setExpanded(value => !value)}>
-      More metrics <Icon name="down" size={15} />
-    </Button>}
-    {expanded && <dl className="more-metrics-grid">{flatMetrics(run).map(([label, value]) =>
-      <div key={label}><dt>{label}</dt><dd>{String(value)}</dd></div>)}</dl>}
+    <div className="inspection-metric"><small>Result</small><strong className={`result-status-pill ${status.tone}`}>{status.label}</strong></div>
+    <div className="inspection-metric"><small>Soft cost</small><strong className="inspection-metric-number">{run.result?.score?.total == null ? '—' : formatMetricValue(run.result.score.total)}</strong></div>
+    <div className="inspection-metric"><small>Runtime</small><strong className="inspection-metric-number">{formatRuntime(run.elapsed_ms)}</strong></div>
   </div>
 }
 
-function TimetablePanel({ runs, selected, draft, onSelect }: {
-  runs: SolverRun[]; selected: SolverRun; draft: Draft; onSelect: (id: string) => void
-}) {
+function differentExamIds(runs: SolverRun[]) {
+  const placements = new Map<string, Set<string>>()
+  runs.forEach(run => (run.result?.assignments ?? []).forEach(assignment => {
+    const options = placements.get(assignment.exam_id) ?? new Set<string>()
+    options.add(`${assignment.slot_id}|${assignment.room_id}`)
+    placements.set(assignment.exam_id, options)
+  }))
+  return new Set([...placements].filter(([, options]) => options.size > 1).map(([examId]) => examId))
+}
+
+function TimetablePanel({ runs, selected, draft }: { runs: SolverRun[]; selected: SolverRun; draft: Draft }) {
   const [compare, setCompare] = useState(false)
-  const alternatives = runs.filter(run => run.run_id !== selected.run_id)
-  const [rightId, setRightId] = useState(alternatives[0]?.run_id ?? '')
-  const leftScroll = useRef<HTMLDivElement>(null)
-  const rightScroll = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (rightId === selected.run_id || !runs.some(run => run.run_id === rightId)) setRightId(alternatives[0]?.run_id ?? '')
-  }, [selected.run_id, rightId, runs, alternatives])
-  const right = runs.find(run => run.run_id === rightId)
-  const leftAssignments = new Map((selected.result?.assignments ?? []).map(item => [item.exam_id, `${item.slot_id}|${item.room_id}`]))
-  const rightAssignments = new Map((right?.result?.assignments ?? []).map(item => [item.exam_id, `${item.slot_id}|${item.room_id}`]))
-  const differences = new Set([...leftAssignments].filter(([id, placement]) => rightAssignments.get(id) !== placement).map(([id]) => id))
-  function sync(source: HTMLDivElement, target: HTMLDivElement | null) { if (target && target.scrollLeft !== source.scrollLeft) target.scrollLeft = source.scrollLeft }
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const scrollContainers = useRef(new Map<string, HTMLDivElement>())
+  const groups = (['classical', 'quantum'] as const).map(kind => ({
+    kind, runs: runs.filter(run => methodDetails[run.method].kind === kind),
+  })).map(group => ({
+    ...group, differences: differentExamIds(group.runs),
+  })).filter(group => group.runs.length)
+  function syncGroup(groupRuns: SolverRun[], sourceId: string, left: number) {
+    const groupIds = new Set(groupRuns.map(run => run.run_id))
+    scrollContainers.current.forEach((element, runId) => {
+      if (groupIds.has(runId) && runId !== sourceId && element.scrollLeft !== left) element.scrollLeft = left
+    })
+  }
+  async function exportPdf() {
+    if (compare || exporting) return
+    setExporting(true)
+    setExportError('')
+    try {
+      await exportTimetablePdf(selected, draft)
+    } catch {
+      setExportError('The timetable PDF could not be generated. Try again.')
+    } finally {
+      setExporting(false)
+    }
+  }
   return <section className="results-card" role="tabpanel" aria-label="Timetable">
-    <Header icon="calendarDays" title="Timetable inspection" subtitle="Review one solver output at a time or compare two valid schedules."
-      actions={<><Button variant="primary" onClick={() => window.print()}><Icon name="download" size={16} /> Export PDF</Button>
+    <Header icon="calendarDays" title="Timetable inspection" subtitle="Review the examination schedule produced by the selected solver."
+      actions={<><Button variant="primary" disabled={compare || exporting} title={compare ? 'Exit compare mode to export one timetable.' : undefined}
+        onClick={() => void exportPdf()}><Icon name="download" size={16} /> {exporting ? 'Exporting...' : 'Export PDF'}</Button>
         {runs.length > 1 && <Button className={compare ? 'compare-active' : ''} onClick={() => setCompare(value => !value)}>
           <Icon name="swap" size={16} /> {compare ? 'Exit compare' : 'Compare timetables'}</Button>}</>} />
-    {!compare && <><MetricsBar run={selected} draft={draft} runs={runs} onSelect={onSelect} />
+    {exportError && <div className="results-poll-error" role="alert"><Icon name="warning" size={17} />
+      <span>{exportError}</span><Button variant="text" onClick={() => setExportError('')}>Dismiss</Button></div>}
+    {!compare && <><MetricsBar run={selected} />
       <TimetableGrid run={selected} draft={draft} /></>}
-    {compare && right && <>
-      <div className="difference-summary">{differences.size} sessions placed differently</div>
-      <div className="compare-timetables">
-        <div><MetricsBar run={selected} draft={draft} runs={runs.filter(run => run.run_id !== right.run_id)} onSelect={onSelect} compact />
-          <TimetableGrid run={selected} draft={draft} differences={differences} scrollRef={leftScroll}
-            onScroll={event => sync(event.currentTarget, rightScroll.current)} /></div>
-        <div><MetricsBar run={right} draft={draft} runs={runs.filter(run => run.run_id !== selected.run_id)} onSelect={setRightId} compact />
-          <TimetableGrid run={right} draft={draft} differences={differences} scrollRef={rightScroll}
-            onScroll={event => sync(event.currentTarget, leftScroll.current)} /></div>
-      </div>
+    {compare && <>
+      <div className="all-timetable-groups">{groups.map(group => <section className="all-timetable-group" key={group.kind}>
+        <h3><Icon name={group.kind === 'quantum' ? 'atom' : 'monitor'} size={18} /> {group.kind} solvers</h3>
+        <div className="difference-summary">{group.differences.size} {group.differences.size === 1 ? 'session is' : 'sessions are'} placed differently within the {group.kind} results</div>
+        <div className="compare-all-timetables">{group.runs.map(run => <article className="compared-timetable" key={run.run_id}>
+          <MetricsBar run={run} compact />
+          <TimetableGrid run={run} draft={draft} differences={group.differences}
+            scrollRef={element => {
+              if (element) scrollContainers.current.set(run.run_id, element)
+              else scrollContainers.current.delete(run.run_id)
+            }} onScroll={event => syncGroup(group.runs, run.run_id, event.currentTarget.scrollLeft)} />
+        </article>)}</div>
+      </section>)}</div>
     </>}
   </section>
 }
@@ -215,8 +249,6 @@ function ComparisonPanel({ runs, selectedId, onSelect }: { runs: SolverRun[]; se
   const valid = runs.filter(isValidRun)
   const lowestCost = Math.min(...valid.map(run => run.result?.score?.total ?? Infinity))
   const lowestRuntime = Math.min(...valid.map(run => run.elapsed_ms ?? Infinity))
-  const maxCost = Math.max(1, ...valid.map(run => run.result?.score?.total ?? 0))
-  const maxRuntime = Math.max(1, ...valid.map(run => run.elapsed_ms ?? 0))
   return <section className="results-card" role="tabpanel" aria-label="Algorithm comparison">
     <Header icon="chart" title="Algorithm comparison" subtitle="Compare feasibility, solution quality, and runtime across every solver." />
     <div className="comparison-table-scroll"><table className="comparison-table">
@@ -228,55 +260,110 @@ function ComparisonPanel({ runs, selectedId, onSelect }: { runs: SolverRun[]; se
           <th scope="row">{methodDetails[run.method].name}</th><td>{humanize(methodDetails[run.method].kind)}</td>
           <td><span className={`table-status ${status.tone}`}>{status.label}</span></td><td>{isValidRun(run) ? 'Valid' : '—'}</td>
           <td>{run.result?.validation?.hard_violation_count ?? run.result?.candidate_validation?.hard_violation_count ?? '—'}</td>
-          <td className={run.result?.score?.total === lowestCost ? 'best-cell' : ''}>{run.result?.score?.total ?? '—'}</td>
+          <td className={run.result?.score?.total === lowestCost ? 'best-cell' : ''}>{run.result?.score?.total == null ? '—' : formatMetricValue(run.result.score.total)}</td>
           <td className={run.elapsed_ms === lowestRuntime ? 'best-cell' : ''}>{formatRuntime(run.elapsed_ms)}</td><td>{assignments}</td>
         </tr>
       })}</tbody>
     </table></div>
     {runs.length > 1 && <div className="comparison-charts">
-      <MetricChart title="Soft cost per solver" runs={runs} maximum={maxCost} value={run => run.result?.score?.total ?? null} format={String} />
-      <MetricChart title="Runtime per solver" runs={runs} maximum={maxRuntime} value={run => run.elapsed_ms ?? null} format={value => formatRuntime(value)} />
+      <RuntimeBarChart runs={runs} />
     </div>}
   </section>
 }
 
-function MetricChart({ title, runs, maximum, value, format }: {
-  title: string; runs: SolverRun[]; maximum: number; value: (run: SolverRun) => number | null; format: (value: number) => string
-}) {
-  return <section className="metric-chart"><h3>{title}</h3>{runs.map(run => {
-    const amount = isValidRun(run) ? value(run) : null
-    return <div className={`chart-row ${methodDetails[run.method].kind}`} key={run.run_id}>
-      <span>{methodDetails[run.method].name}</span><div>{amount == null ? <em>N/A</em> : <i style={{ width: `${Math.max(3, amount / maximum * 100)}%` }} />}</div>
-      <strong>{amount == null ? 'N/A' : format(amount)}</strong>
+function RuntimeBarChart({ runs }: { runs: SolverRun[] }) {
+  const data = runs.map(run => ({
+    name: methodDetails[run.method].name,
+    runtime: isValidRun(run) ? run.elapsed_ms ?? 0 : 0,
+    label: isValidRun(run) ? formatRuntime(run.elapsed_ms) : 'N/A',
+    color: '#537B70',
+  }))
+  return <section className="metric-chart runtime-bar-chart">
+    <h3>Runtime per solver</h3>
+    <div className="runtime-chart-canvas">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 28, right: 24, bottom: 12, left: 8 }}>
+          <CartesianGrid vertical={false} stroke="#eef1ef" />
+          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#5c6b64', fontSize: 12 }} />
+          <YAxis axisLine={false} tickLine={false} width={52} tick={{ fill: '#8a978f', fontSize: 11 }}
+            tickFormatter={value => formatRuntime(Number(value))} />
+          <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => [formatRuntime(Number(value)), 'Runtime']}
+            contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
+          <Bar dataKey="runtime" radius={[6, 6, 0, 0]} maxBarSize={72} isAnimationActive={false}>
+            {data.map(item => <Cell key={item.name} fill={item.color} />)}
+            <LabelList dataKey="label" position="top" fill="#1c2b25" fontSize={12} fontWeight={600} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
     </div>
-  })}</section>
+  </section>
 }
 
 function QuantumPanel({ runs, onBack }: { runs: SolverRun[]; onBack: () => void }) {
-  const quantumRuns = runs.filter(run => methodDetails[run.method].kind === 'quantum' && run.result?.quantum)
+  const quantumRuns = runs.filter(run => methodDetails[run.method].kind === 'quantum')
+  const [selectedMethod, setSelectedMethod] = useState<SolverRun['method']>(
+    quantumRuns.find(run => run.method === 'qaoa')?.method ?? quantumRuns[0]?.method ?? 'qaoa',
+  )
+  useEffect(() => {
+    if (quantumRuns.length && !quantumRuns.some(run => run.method === selectedMethod)) {
+      setSelectedMethod(quantumRuns[0].method)
+    }
+  }, [quantumRuns, selectedMethod])
   if (!quantumRuns.length) return <section className="results-card result-empty" role="tabpanel">
     <span className="quantum-icon-chip"><Icon name="atom" size={26} /></span><h2>No quantum results to analyze</h2>
     <p>Quantum algorithms were not selected, were unavailable, or did not return analysis data.</p>
     <Button variant="text" onClick={onBack}>Back to Generate</Button>
   </section>
+  const selectedRun = quantumRuns.find(run => run.method === selectedMethod) ?? quantumRuns[0]
   return <section className="results-card" role="tabpanel" aria-label="Quantum analysis">
     <Header icon="atom" title="Quantum analysis" subtitle="Inspect the quantum metrics returned by each solver." />
-    <div className="quantum-results">{quantumRuns.map(run => <details key={run.run_id} className="quantum-result" open>
-      <summary><span className="solver-result-icon"><Icon name="atom" size={18} /></span><strong>{methodDetails[run.method].name}</strong><Icon name="down" size={16} /></summary>
-      <dl className="quantum-metric-grid">{Object.entries(run.result?.quantum ?? {}).flatMap(([key, value]) => {
+    <div className="quantum-solver-tabs" role="tablist" aria-label="Quantum algorithms">{quantumMethods.map(method => {
+      const run = quantumRuns.find(item => item.method === method)
+      return <button type="button" role="tab" aria-selected={selectedRun.method === method} key={method}
+        disabled={!run} onClick={() => run && setSelectedMethod(method)}>{methodDetails[method].name}</button>
+    })}</div>
+    <div className="quantum-results">
+      <section className="quantum-result" role="tabpanel" aria-label={`${methodDetails[selectedRun.method].name} analysis`}>
+        <header><strong>{methodDetails[selectedRun.method].name}</strong><span className={`table-status ${runStatus(selectedRun).tone}`}>{runStatus(selectedRun).label}</span></header>
+      {selectedRun.result?.quantum ? <>
+      <dl className="quantum-metric-grid">{Object.entries(selectedRun.result.quantum).flatMap(([key, value]) => {
         if (value == null || typeof value === 'object') return []
-        return [<div key={key}><dt>{humanize(key)}</dt><dd>{String(value)}</dd></div>]
+        return [<div key={key}><dt>{humanize(key)}</dt><dd>{formatMetricValue(value)}</dd></div>]
       })}</dl>
-      {run.result?.quantum?.measurement_counts && <MeasurementChart counts={run.result.quantum.measurement_counts} />}
-    </details>)}</div>
+      {selectedRun.result.quantum.measurement_counts && <MeasurementChart counts={selectedRun.result.quantum.measurement_counts} />}
+      </> : <div className="quantum-run-empty"><p>{selectedRun.reason?.message ?? 'No quantum analysis data was returned for this solver.'}</p></div>}
+      </section>
+    </div>
   </section>
 }
 
 function MeasurementChart({ counts }: { counts: Record<string, number> }) {
-  const values = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 8)
-  const maximum = Math.max(1, ...values.map(([, count]) => count))
-  return <div className="measurement-chart"><h3>Final measurement distribution</h3>{values.map(([bits, count]) =>
-    <div key={bits}><code>{bits}</code><span><i style={{ width: `${count / maximum * 100}%` }} /></span><strong>{count}</strong></div>)}</div>
+  const data = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([state, count]) => ({ state, count }))
+
+  return <section className="measurement-chart">
+    <h3>Final measurement distribution</h3>
+    <p>Showing the ten most frequently measured quantum states.</p>
+    <div className="measurement-chart-canvas">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
+          <CartesianGrid vertical={false} stroke="#eef1ef" />
+          <XAxis dataKey="state" axisLine={false} tickLine={false}
+            tick={{ fill: '#5c6b64', fontSize: 11, fontFamily: 'monospace' }} />
+          <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={44}
+            tick={{ fill: '#8a978f', fontSize: 11 }} />
+          <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => [Number(value).toLocaleString(), 'Measurements']}
+            labelFormatter={label => `State ${label}`}
+            contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
+          <Bar dataKey="count" fill="#537B70" radius={[6, 6, 0, 0]} maxBarSize={68} isAnimationActive={false}>
+            <LabelList dataKey="count" position="top" fill="#1c2b25" fontSize={11} fontWeight={600} />
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  </section>
 }
 
 function NoResults({ runs, onConfigure, onBack }: { runs: SolverRun[]; onConfigure: () => void; onBack: () => void }) {
@@ -368,7 +455,7 @@ export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: 
     {validRuns.length ? <>
       <ResultTabs active={tab} onChange={setTab} />
       <div ref={inspectionRef}>
-        {tab === 'timetable' && selected && <TimetablePanel runs={validRuns} selected={selected} draft={draft} onSelect={setSelectedId} />}
+        {tab === 'timetable' && selected && <TimetablePanel runs={validRuns} selected={selected} draft={draft} />}
         {tab === 'comparison' && <ComparisonPanel runs={response.runs} selectedId={selected?.run_id} onSelect={run => select(run, true)} />}
         {tab === 'quantum' && <QuantumPanel runs={response.runs} onBack={onBack} />}
       </div>
