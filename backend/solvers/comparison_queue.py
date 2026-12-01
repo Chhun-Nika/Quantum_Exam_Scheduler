@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from backend.core.case import SchedulingCase
 from backend.core.result import ComparisonJob, RunReason, SolverMethod, SolverRun
+from backend.solvers.quantum.noise import AerNoiseConfig
 from backend.solvers.scheduling import assess_eligibility, compare_methods
 
 ComparisonRunner = Callable[[SchedulingCase, list[SolverMethod]], list[SolverRun]]
@@ -19,6 +20,7 @@ _STOP = object()
 class _JobRecord:
     case: SchedulingCase
     job: ComparisonJob
+    noise: AerNoiseConfig | None = None
     finished: threading.Event = field(default_factory=threading.Event)
 
 
@@ -63,7 +65,13 @@ class ComparisonJobService:
         with self._lock:
             self._worker = None
 
-    def submit(self, case: SchedulingCase, methods: list[SolverMethod]) -> ComparisonJob:
+    def submit(
+        self,
+        case: SchedulingCase,
+        methods: list[SolverMethod],
+        *,
+        noise: AerNoiseConfig | None = None,
+    ) -> ComparisonJob:
         """Create, store, and enqueue one comparison in requested method order."""
         eligibility = assess_eligibility(case)
         now = _now()
@@ -87,7 +95,7 @@ class ComparisonJobService:
             updated_at=now,
             runs=runs,
         )
-        record = _JobRecord(case=case.model_copy(deep=True), job=job)
+        record = _JobRecord(case=case.model_copy(deep=True), job=job, noise=noise)
         if not has_work:
             record.finished.set()
         with self._lock:
@@ -132,7 +140,10 @@ class ComparisonJobService:
                 if queued_run.state != "queued":
                     continue
                 self._replace_run(record, index, queued_run.model_copy(update={"state": "running"}))
-                terminal_run = self._execute(record.case, queued_run)
+                if record.noise is None:
+                    terminal_run = self._execute(record.case, queued_run)
+                else:
+                    terminal_run = self._execute(record.case, queued_run, noise=record.noise)
                 self._replace_run(record, index, terminal_run)
             self._update_job(record, state="completed")
         except Exception:
@@ -143,9 +154,18 @@ class ComparisonJobService:
         finally:
             record.finished.set()
 
-    def _execute(self, case: SchedulingCase, queued_run: SolverRun) -> SolverRun:
+    def _execute(
+        self,
+        case: SchedulingCase,
+        queued_run: SolverRun,
+        *,
+        noise: AerNoiseConfig | None = None,
+    ) -> SolverRun:
         try:
-            (run,) = self._runner(case, [queued_run.method])
+            if noise is None:
+                (run,) = self._runner(case, [queued_run.method])
+            else:
+                (run,) = self._runner(case, [queued_run.method], noise=noise)
         except Exception:
             logger.exception("Queued scheduling method %s failed", queued_run.method)
             return SolverRun(

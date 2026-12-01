@@ -6,6 +6,7 @@ from unittest import TestCase
 from backend.core.case import SchedulingCase
 from backend.core.result import SolverRun
 from backend.solvers.comparison_queue import ComparisonJobService
+from backend.solvers.quantum.noise import AerNoiseConfig
 
 REFERENCE = Path(__file__).resolve().parents[1] / "data" / "reference_cases" / "feasible-case.json"
 
@@ -27,6 +28,25 @@ def completed_run(method: str) -> SolverRun:
 
 
 class ComparisonJobServiceTest(TestCase):
+    def test_noise_configuration_is_forwarded_to_the_queued_quantum_run(self) -> None:
+        received = []
+
+        def runner(case, methods, *, noise=None):
+            received.append(noise)
+            return [completed_run(methods[0])]
+
+        noise = AerNoiseConfig(model="depolarizing", error_rate=0.01)
+        service = ComparisonJobService(runner=runner)
+        service.start()
+        try:
+            submitted = service.submit(load_case(), ["vqe"], noise=noise)
+            finished = service.wait(submitted.job_id, timeout=2)
+        finally:
+            service.stop(timeout=2)
+
+        self.assertEqual(finished.state, "completed")
+        self.assertEqual(received, [noise])
+
     def test_running_snapshot_is_visible_while_solver_is_blocked(self) -> None:
         started = Event()
         release = Event()

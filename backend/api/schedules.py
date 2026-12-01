@@ -15,7 +15,7 @@ from backend.core.result import (
 )
 from backend.solvers.comparison_queue import ComparisonJobService
 from backend.solvers.quantum.noise import AerNoiseConfig, MAX_ERROR_RATE
-from backend.solvers.scheduling import assess_eligibility, compare_methods
+from backend.solvers.scheduling import assess_eligibility
 
 MAX_BODY_BYTES = 1_048_576
 MAX_SUBJECTS = 4
@@ -157,10 +157,9 @@ def check_eligibility(request: EligibilityRequest) -> EligibilityReport:
 def compare(request: CompareRequest) -> ComparisonJob:
     """Validate and queue selected methods for sequential execution."""
     case = SchedulingCase.model_validate(request.case.model_dump())
-    return CompareResponse(runs=compare_methods(case, request.methods, noise=request.quantum_noise.to_config()))
     # Starting here also supports test transports that do not run app lifespan.
     comparison_jobs.start()
-    return comparison_jobs.submit(case, request.methods)
+    return comparison_jobs.submit(case, request.methods, noise=request.quantum_noise.to_config())
 
 
 @router.get("/compare/{job_id}")
