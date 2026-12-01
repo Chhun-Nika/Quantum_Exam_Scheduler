@@ -1,11 +1,12 @@
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, JsonValue, StrictBool, StringConstraints, model_validator
+from pydantic import AwareDatetime, Field, JsonValue, StrictBool, StringConstraints, model_validator
 
 from backend.core.case import ContractModel, Identifier, NonnegativeWeight, ObjectiveSetting, PositiveCount
 
 SolverMethod = Literal["exact_search", "cp_sat", "qaoa", "vqe"]
 RunState = Literal["queued", "running", "completed", "timed_out", "cancelled", "failed", "skipped"]
+ComparisonJobState = Literal["queued", "running", "completed", "failed", "cancelled"]
 SchedulingOutcome = Literal["feasible", "infeasible_proven", "no_feasible_found"]
 HardRule = Literal["HC1", "HC2", "HC3", "HC4", "HC5", "HC6", "HC7"]
 NonnegativeCount = Annotated[int, Field(strict=True, ge=0)]
@@ -172,10 +173,47 @@ class SolverRun(ContractModel):
 
     @model_validator(mode="after")
     def check_state(self) -> Self:
-        if (self.state in {"queued", "skipped"}) != (self.elapsed_ms is None):
-            raise ValueError("Elapsed time must be null only for queued or skipped runs")
+        if self.state in {"queued", "skipped"} and self.elapsed_ms is not None:
+            raise ValueError("Queued and skipped runs cannot have elapsed time")
+        if self.state in {"completed", "timed_out", "cancelled", "failed"} and self.elapsed_ms is None:
+            raise ValueError("Terminal executed runs require elapsed time")
         if (self.state in {"completed", "timed_out", "cancelled"}) != (self.result is not None):
             raise ValueError("A result is required only for completed, timed-out or cancelled runs")
         if self.state in {"failed", "skipped", "timed_out", "cancelled"} and self.reason is None:
             raise ValueError("A reason is required for failed, skipped, timed-out or cancelled runs")
+        return self
+
+
+class ComparisonJob(ContractModel):
+    """Describe one queued comparison and the current state of each solver run.
+
+    The API can return this model immediately after submission and again while
+    the worker updates its runs. A completed job may contain successful,
+    skipped, failed, or timed-out solvers because runs remain independent.
+    """
+
+    job_id: Identifier
+    state: ComparisonJobState
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+    runs: Annotated[list[SolverRun], Field(min_length=1, max_length=4)]
+    reason: RunReason | None = None
+
+    @model_validator(mode="after")
+    def check_job_state(self) -> Self:
+        if self.updated_at < self.created_at:
+            raise ValueError("updated_at cannot be earlier than created_at")
+        if len({run.run_id for run in self.runs}) != len(self.runs):
+            raise ValueError("Comparison runs must have unique run IDs")
+        if len({run.method for run in self.runs}) != len(self.runs):
+            raise ValueError("Comparison runs must have unique solver methods")
+
+        terminal = {"completed", "timed_out", "cancelled", "failed", "skipped"}
+        states = {run.state for run in self.runs}
+        if self.state == "queued" and not states <= {"queued", "skipped"}:
+            raise ValueError("A queued job can contain only queued or skipped runs")
+        if self.state in {"completed", "failed", "cancelled"} and not states <= terminal:
+            raise ValueError("A terminal job cannot contain queued or running runs")
+        if (self.state in {"failed", "cancelled"}) != (self.reason is not None):
+            raise ValueError("A job reason is required only for failed or cancelled jobs")
         return self

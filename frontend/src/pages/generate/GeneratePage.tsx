@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Icon } from '@/components/ui'
 import { countSessionsWithoutEligibleAssignments } from '@/pages/configure/utils/limits'
 import { validate } from '@/pages/configure/utils/validation'
-import { compareSchedules } from '@/services/api'
-import type { CompareResponse, EligibilityReport, SolverMethod } from '@/models/results'
+import { submitComparison } from '@/services/api'
+import type { ComparisonJob, EligibilityReport, SolverMethod } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
 
 type AlgorithmGroup = 'classical' | 'quantum'
@@ -33,7 +33,7 @@ function AlgorithmOption({ method, name, description, report, selected, onToggle
 }
 
 export function GeneratePage({ draft, report, onBack, onComplete }: {
-  draft: Draft; report: EligibilityReport; onBack: () => void; onComplete: (response: CompareResponse) => void
+  draft: Draft; report: EligibilityReport; onBack: () => void; onComplete: (job: ComparisonJob) => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   const request = useRef<AbortController | null>(null)
@@ -77,8 +77,8 @@ export function GeneratePage({ draft, report, onBack, onComplete }: {
     setGenerating(true)
     setError('')
     try {
-      const response = await compareSchedules(draft, selected, controller.signal)
-      if (!controller.signal.aborted) onComplete(response)
+      const job = await submitComparison(draft, selected, controller.signal)
+      if (!controller.signal.aborted) onComplete(job)
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof TypeError
         ? 'Could not reach the scheduling API. Try again.'

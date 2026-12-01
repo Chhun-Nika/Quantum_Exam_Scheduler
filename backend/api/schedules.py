@@ -7,8 +7,9 @@ from pydantic import Field, StrictBool, field_validator, model_validator
 from starlette.types import Message
 
 from backend.core.case import ContractModel, Objective, SchedulingCase
-from backend.core.result import EligibilityReport, SolverMethod, SolverRun
-from backend.solvers.scheduling import assess_eligibility, compare_methods
+from backend.core.result import ComparisonJob, EligibilityReport, SolverMethod
+from backend.solvers.comparison_queue import ComparisonJobService
+from backend.solvers.scheduling import assess_eligibility
 
 MAX_BODY_BYTES = 1_048_576
 MAX_SUBJECTS = 4
@@ -108,16 +109,13 @@ class CompareRequest(EligibilityRequest):
         return methods
 
 
-class CompareResponse(ContractModel):
-    runs: list[SolverRun]
-
-
 router = APIRouter(
     prefix="/api/schedules",
     tags=["schedules"],
     route_class=BoundedScheduleRoute,
     responses={413: {"description": "Schedule request exceeds 1 MiB."}},
 )
+comparison_jobs = ComparisonJobService()
 
 
 @router.post("/eligibility")
@@ -127,8 +125,19 @@ def check_eligibility(request: EligibilityRequest) -> EligibilityReport:
     return assess_eligibility(case)
 
 
-@router.post("/compare")
-def compare(request: CompareRequest) -> CompareResponse:
-    """Run the selected scheduling methods on the same case."""
+@router.post("/compare", status_code=202)
+def compare(request: CompareRequest) -> ComparisonJob:
+    """Validate and queue selected methods for sequential execution."""
     case = SchedulingCase.model_validate(request.case.model_dump())
-    return CompareResponse(runs=compare_methods(case, request.methods))
+    # Starting here also supports test transports that do not run app lifespan.
+    comparison_jobs.start()
+    return comparison_jobs.submit(case, request.methods)
+
+
+@router.get("/compare/{job_id}")
+def get_comparison(job_id: str) -> ComparisonJob:
+    """Return the latest immutable snapshot of a comparison job."""
+    job = comparison_jobs.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Comparison job not found.")
+    return job

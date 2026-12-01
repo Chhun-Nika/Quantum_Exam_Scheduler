@@ -4,7 +4,7 @@ from unittest import TestCase
 from pydantic import ValidationError
 
 from backend.core.case import SchedulingCase
-from backend.core.result import EligibilityReport, SolverRun
+from backend.core.result import ComparisonJob, EligibilityReport, SolverRun
 
 EXAMPLE_PATH = Path(__file__).resolve().parents[1] / "data" / "example.json"
 QUANTUM_LIMIT = {
@@ -41,6 +41,33 @@ class CaseContractTest(TestCase):
 
 
 class ResultContractTest(TestCase):
+    def test_comparison_job_tracks_ordered_independent_runs(self) -> None:
+        job = ComparisonJob.model_validate({
+            "job_id": "comparison-1",
+            "state": "queued",
+            "created_at": "2026-12-01T09:00:00+07:00",
+            "updated_at": "2026-12-01T09:00:00+07:00",
+            "runs": [
+                {"run_id": "run-cp", "method": "cp_sat", "state": "queued",
+                 "elapsed_ms": None, "result": None},
+                {"run_id": "run-qaoa", "method": "qaoa", "state": "skipped",
+                 "elapsed_ms": None, "result": None, "reason": QUANTUM_LIMIT},
+            ],
+        })
+        self.assertEqual([run.method for run in job.runs], ["cp_sat", "qaoa"])
+        self.assertEqual(ComparisonJob.model_validate_json(job.model_dump_json()), job)
+
+    def test_terminal_comparison_rejects_unfinished_runs(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "terminal job"):
+            ComparisonJob.model_validate({
+                "job_id": "comparison-1",
+                "state": "completed",
+                "created_at": "2026-12-01T09:00:00+07:00",
+                "updated_at": "2026-12-01T09:00:01+07:00",
+                "runs": [{"run_id": "run-cp", "method": "cp_sat", "state": "queued",
+                          "elapsed_ms": None, "result": None}],
+            })
+
     def test_quantum_eligibility_respects_the_budget(self) -> None:
         methods = {
             "exact_search": {"eligible": True},
