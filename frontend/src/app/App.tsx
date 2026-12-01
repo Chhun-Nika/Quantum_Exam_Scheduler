@@ -5,7 +5,7 @@ import { exampleDraft, storageKey } from '@/pages/configure/utils/defaults'
 import { validate } from '@/pages/configure/utils/validation'
 import { GeneratePage } from '@/pages/generate/GeneratePage'
 import { ResultsPage } from '@/pages/results/ResultsPage'
-import type { CompareResponse, EligibilityReport } from '@/models/results'
+import type { ComparisonJob, EligibilityReport } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
 import { checkEligibility } from '@/services/api'
 
@@ -23,7 +23,7 @@ export function App() {
   const [draft, setDraft] = useState(readDraft)
   const [storageUnavailable, setStorageUnavailable] = useState(false)
   const [report, setReport] = useState<EligibilityReport>()
-  const [comparison, setComparison] = useState<CompareResponse>()
+  const [comparison, setComparison] = useState<ComparisonJob>()
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
   const eligibilityRequest = useRef<AbortController | null>(null)
@@ -88,7 +88,8 @@ export function App() {
   const showGenerate = () => { setComparison(undefined); window.scrollTo({ top: 0 }) }
   return <Workspace stage={stage} onConfigure={showConfigure}>
     {comparison
-      ? <ResultsPage response={comparison} draft={draft} onBack={showGenerate} onConfigure={showConfigure} />
+      ? <ResultsPage response={comparison} draft={draft} onUpdate={setComparison}
+          onBack={showGenerate} onConfigure={showConfigure} />
       : report
       ? <GeneratePage draft={draft} report={report} onBack={showConfigure}
           onComplete={response => { setComparison(response); window.scrollTo({ top: 0 }) }} />

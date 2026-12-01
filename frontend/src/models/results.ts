@@ -59,4 +59,13 @@ export type SolverRun = {
   search_statistics?: Record<string, number | boolean | null> | null
 }
 
-export type CompareResponse = { runs: SolverRun[] }
+export type ComparisonJobState = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export type ComparisonJob = {
+  job_id: string
+  state: ComparisonJobState
+  created_at: string
+  updated_at: string
+  runs: SolverRun[]
+  reason?: RunReason | null
+}

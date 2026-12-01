@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Icon } from '@/components/ui'
-import type { CompareResponse, SolverRun } from '@/models/results'
+import type { ComparisonJob, SolverRun } from '@/models/results'
 import type { Draft } from '@/models/scheduling'
+import { getComparison } from '@/services/api'
 import {
   flatMetrics, formatRuntime, humanize, isValidRun, methodDetails, runStatus,
   timetableSessions, weekdayNames,
@@ -15,7 +16,7 @@ const tabs: { id: Tab; label: string; icon: 'calendarDays' | 'swap' | 'atom' }[]
 ]
 const subjectColors = ['blue', 'purple', 'amber', 'green', 'rose', 'teal']
 
-function readQuery(response: CompareResponse) {
+function readQuery(response: ComparisonJob) {
   const query = new URLSearchParams(window.location.search)
   const requestedTab = query.get('tab') as Tab | null
   const requestedSolver = query.get('solver')
@@ -35,8 +36,8 @@ function Header({ icon, title, subtitle, actions }: {
   </div>
 }
 
-function SolverCard({ run, selected, best, onSelect, onDetails }: {
-  run: SolverRun; selected: boolean; best: boolean; onSelect: () => void; onDetails: () => void
+function SolverCard({ run, selected, onSelect, onDetails }: {
+  run: SolverRun; selected: boolean; onSelect: () => void; onDetails: () => void
 }) {
   const details = methodDetails[run.method]
   const status = runStatus(run)
@@ -44,8 +45,7 @@ function SolverCard({ run, selected, best, onSelect, onDetails }: {
   return <button className={`solver-result-card${selected ? ' is-selected' : ''}`} type="button"
     aria-pressed={selected} onClick={() => valid ? onSelect() : onDetails()}>
     <span className={`solver-result-top ${details.kind}`}>
-      <span className="solver-result-icon"><Icon name={details.kind === 'quantum' ? 'atom' : 'monitor'} size={19} /></span>
-      <span className="solver-result-title"><span><strong>{details.name}</strong>{best && <em>Best</em>}</span>
+      <span className="solver-result-title"><span><strong>{details.name}</strong></span>
         <small>{details.kind === 'quantum' ? 'Quantum solver' : 'Classical solver'}</small></span>
       {selected && <span className="selected-pill"><Icon name="check" size={11} /> Selected</span>}
     </span>
@@ -64,22 +64,19 @@ function SolverCard({ run, selected, best, onSelect, onDetails }: {
   </button>
 }
 
-function SolverResults({ runs, selectedId, bestIds, onSelect, onDetails }: {
-  runs: SolverRun[]; selectedId?: string; bestIds: Set<string>;
+function SolverResults({ runs, selectedId, onSelect, onDetails }: {
+  runs: SolverRun[]; selectedId?: string;
   onSelect: (run: SolverRun) => void; onDetails: (run: SolverRun) => void
 }) {
   const groups = (['classical', 'quantum'] as const).map(kind => ({
     kind, runs: runs.filter(run => methodDetails[run.method].kind === kind),
   }))
-  const best = runs.filter(run => bestIds.has(run.run_id)).map(run => methodDetails[run.method].name)
-  const bestCost = runs.find(run => bestIds.has(run.run_id))?.result?.score?.total
   return <section className="results-card solver-results-section">
-    <Header icon="grid" title="Solver results" subtitle="Each solver ran independently against the same scenario and constraints."
-      actions={best.length ? <span className="lowest-cost-pill"><Icon name="sparkle" size={14} /> Lowest valid cost: {bestCost} · {best.join(', ')}</span> : undefined} />
+    <Header icon="grid" title="Solver results" subtitle="Each solver ran independently against the same scenario and constraints." />
     <div className="solver-groups">{groups.map(group => <section className="solver-result-group" key={group.kind}>
       <h3><Icon name={group.kind === 'quantum' ? 'atom' : 'monitor'} size={18} /> {group.kind} solvers</h3>
       <div className="solver-card-grid">{group.runs.map(run => <SolverCard key={run.run_id} run={run}
-        selected={selectedId === run.run_id} best={bestIds.has(run.run_id)}
+        selected={selectedId === run.run_id}
         onSelect={() => onSelect(run)} onDetails={() => onDetails(run)} />)}</div>
     </section>)}</div>
   </section>
@@ -290,10 +287,20 @@ function NoResults({ runs, onConfigure, onBack }: { runs: SolverRun[]; onConfigu
   </section>
 }
 
-export function ResultsPage({ response, draft, onBack, onConfigure }: {
-  response: CompareResponse; draft: Draft; onBack: () => void; onConfigure: () => void
+function PendingResults() {
+  return <section className="results-card result-empty result-pending" aria-live="polite">
+    <span className="result-spinner" /><h2>Generating timetables</h2>
+    <p>Completed solver results will become available here while the remaining algorithms continue.</p>
+  </section>
+}
+
+export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: {
+  response: ComparisonJob; draft: Draft; onUpdate: (job: ComparisonJob) => void;
+  onBack: () => void; onConfigure: () => void
 }) {
   const query = useMemo(() => readQuery(response), [response])
+  const [pollError, setPollError] = useState('')
+  const [retry, setRetry] = useState(0)
   const validRuns = response.runs.filter(isValidRun)
   const lowestCost = Math.min(...validRuns.map(run => run.result?.score?.total ?? Infinity))
   const bestIds = new Set(validRuns.filter(run => run.result?.score?.total === lowestCost).map(run => run.run_id))
@@ -303,6 +310,38 @@ export function ResultsPage({ response, draft, onBack, onConfigure }: {
   const [detailRun, setDetailRun] = useState<SolverRun>()
   const selected = validRuns.find(run => run.run_id === selectedId) ?? defaultRun
   const inspectionRef = useRef<HTMLDivElement>(null)
+  const active = response.state === 'queued' || response.state === 'running'
+
+  useEffect(() => {
+    if (!active) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    let stopped = false
+
+    async function poll() {
+      try {
+        const updated = await getComparison(response.job_id, controller.signal)
+        if (stopped) return
+        setPollError('')
+        onUpdate(updated)
+        if (updated.state === 'queued' || updated.state === 'running') {
+          timer = window.setTimeout(() => void poll(), 1000)
+        }
+      } catch (failure) {
+        if (!controller.signal.aborted && !stopped) {
+          setPollError(failure instanceof TypeError ? 'Could not reach the scheduling API.'
+            : failure instanceof Error ? failure.message : 'Could not retrieve comparison progress.')
+        }
+      }
+    }
+
+    void poll()
+    return () => {
+      stopped = true
+      controller.abort()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [active, onUpdate, response.job_id, retry])
 
   useEffect(() => {
     const url = new URL(window.location.href)
@@ -320,8 +359,12 @@ export function ResultsPage({ response, draft, onBack, onConfigure }: {
   return <div className="results-page">
     <header className="page-heading results-page-heading"><div><h1>Results</h1><p className="intro">Compare solver outputs and inspect the generated timetables.</p></div>
       <Button variant="text" onClick={onBack}><Icon name="right" size={15} /> Back to Generate</Button></header>
-    <SolverResults runs={response.runs} selectedId={selected?.run_id} bestIds={bestIds}
+    <SolverResults runs={response.runs} selectedId={selected?.run_id}
       onSelect={run => select(run, true)} onDetails={setDetailRun} />
+    {pollError && <div className="results-poll-error" role="alert"><Icon name="warning" size={17} />
+      <span>{pollError} Completed results are preserved.</span>
+      <Button variant="text" onClick={() => { setPollError(''); setRetry(value => value + 1) }}>Try again</Button>
+    </div>}
     {validRuns.length ? <>
       <ResultTabs active={tab} onChange={setTab} />
       <div ref={inspectionRef}>
@@ -329,7 +372,8 @@ export function ResultsPage({ response, draft, onBack, onConfigure }: {
         {tab === 'comparison' && <ComparisonPanel runs={response.runs} selectedId={selected?.run_id} onSelect={run => select(run, true)} />}
         {tab === 'quantum' && <QuantumPanel runs={response.runs} onBack={onBack} />}
       </div>
-    </> : <NoResults runs={response.runs} onConfigure={onConfigure} onBack={onBack} />}
+    </> : active ? <PendingResults />
+      : <NoResults runs={response.runs} onConfigure={onConfigure} onBack={onBack} />}
     {detailRun && <div className="result-drawer-backdrop" role="presentation" onClick={() => setDetailRun(undefined)}>
       <aside className="result-drawer" role="dialog" aria-modal="true" aria-label={`${methodDetails[detailRun.method].name} details`} onClick={event => event.stopPropagation()}>
         <Button variant="icon" aria-label="Close details" onClick={() => setDetailRun(undefined)}><Icon name="close" /></Button>
