@@ -11,10 +11,7 @@ def allows(allowed_ids: list[str] | None, resource_id: str) -> bool:
 
 
 def fitting_rooms(exam: ExamSession, rooms: Sequence[Room]) -> list[Room]:
-    return [
-        room for room in rooms
-        if allows(exam.allowed_room_ids, room.id) and room.capacity >= exam.headcount
-    ]
+    return [room for room in rooms if room.capacity >= exam.headcount]
 
 
 def eligible_slot_rooms(

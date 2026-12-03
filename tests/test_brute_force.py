@@ -21,7 +21,7 @@ class BruteForceTest(TestCase):
         self.assertTrue(run.result.optimality_proven)
         self.assertAlmostEqual(run.result.score.total, 2.225)
         stats = run.search_statistics
-        self.assertEqual((stats.total_candidates, stats.checked_candidates, stats.feasible_candidates, stats.infeasible_candidates), (4, 4, 1, 3))
+        self.assertEqual((stats.total_candidates, stats.checked_candidates, stats.feasible_candidates, stats.infeasible_candidates), (16, 16, 1, 15))
         self.assertTrue(stats.search_completed)
         self.assertIsNotNone(stats.search_elapsed_ms)
         self.assertGreaterEqual(stats.search_elapsed_ms, 0)
@@ -50,7 +50,6 @@ class BruteForceTest(TestCase):
     def test_search_selects_best_not_first_valid(self):
         case = fixture("feasible-case.json")
         case.exams = case.exams[:1]
-        case.exams[0].allowed_room_ids = None
         case.rooms[1].capacity = 30
         case.rooms[1].available_slot_ids = ["MON_09"]
         run = solve_brute_force(case)
@@ -60,7 +59,7 @@ class BruteForceTest(TestCase):
         self.assertAlmostEqual(run.result.score.total, 0)
 
     def test_interrupted_incumbent_is_not_proven_optimal(self):
-        calls = iter([False, False, True])
+        calls = iter([False, False, False, True])
         case = fixture("feasible-case.json")
         case.rooms[0].available_slot_ids = None
         case.rooms[1].available_slot_ids = None
@@ -69,6 +68,6 @@ class BruteForceTest(TestCase):
         self.assertEqual(run.state, "cancelled")
         self.assertEqual(run.result.outcome, "feasible")
         self.assertFalse(run.result.optimality_proven)
-        self.assertEqual(run.search_statistics.checked_candidates, 2)
+        self.assertEqual(run.search_statistics.checked_candidates, 3)
         self.assertEqual(run.search_statistics.feasible_candidates, 1)
         self.assertFalse(run.search_statistics.search_completed)

@@ -64,7 +64,7 @@ class CpSatFeasibilityTest(TestCase):
         case = SchedulingCase.model_validate_json((DATA / "example.json").read_bytes()).model_dump()
         for exam, slot_id in zip(case["exams"], ("TUE_09", "MON_09", "MON_13"), strict=True):
             exam["allowed_slot_ids"] = [slot_id]
-            exam["allowed_room_ids"] = ["R60"]
+        case["rooms"][1]["available_slot_ids"] = []
         case["slots"][1]["start_time"] = "10:30"
 
         result = solve_cp_sat_feasibility(SchedulingCase.model_validate(case))
@@ -75,7 +75,6 @@ class CpSatFeasibilityTest(TestCase):
     def test_explicitly_empty_eligibility_or_availability_disallows_every_option(self) -> None:
         for collection, field in (
             ("exams", "allowed_slot_ids"),
-            ("exams", "allowed_room_ids"),
             ("teachers", "available_slot_ids"),
             ("rooms", "available_slot_ids"),
         ):

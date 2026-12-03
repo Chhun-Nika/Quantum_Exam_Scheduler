@@ -49,7 +49,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
     async def test_eligibility_counts_local_choices_and_reports_all_methods(self) -> None:
         case = load_case()
         report = await self.eligibility(case)
-        self.assertEqual((report.logical_qubits, report.quantum_qubit_budget), (2, 16))
+        self.assertEqual((report.logical_qubits, report.quantum_qubit_budget), (3, 16))
         self.assertTrue(report.methods["cp_sat"].eligible)
         self.assertTrue(report.methods["exact_search"].eligible)
         for method in ("qaoa", "vqe"):
@@ -57,7 +57,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
 
         case["teachers"][0]["available_slot_ids"] = ["MON_09"]
         report = await self.eligibility(case)
-        self.assertEqual(report.logical_qubits, 1)
+        self.assertEqual(report.logical_qubits, 2)
         self.assertTrue(report.methods["cp_sat"].eligible)
 
     async def test_eligibility_keeps_candidate_and_qubit_limits_separate(self) -> None:
@@ -69,13 +69,13 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
             {"id": "TUE_11", "day": "tue", "start_time": "11:00", "end_time": "13:00"},
         ]
         case["exams"] = [
-            dict(exam, id=f"E{i}", allowed_room_ids=None, allowed_slot_ids=None) for i in range(2)
+            dict(exam, id=f"E{i}", allowed_slot_ids=None) for i in range(2)
         ]
         report = await self.eligibility(case)
         self.assertEqual(report.logical_qubits, 16)
         self.assertTrue(report.methods["qaoa"].eligible)
 
-        case["exams"].append(dict(exam, id="E2", allowed_room_ids=None, allowed_slot_ids=None))
+        case["exams"].append(dict(exam, id="E2", allowed_slot_ids=None))
         report = await self.eligibility(case)
         self.assertEqual(report.logical_qubits, 24)
         self.assertTrue(report.methods["exact_search"].eligible)
@@ -86,7 +86,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         case["rooms"][0]["available_slot_ids"] = ["MON_09"]
         case["rooms"][1]["available_slot_ids"] = []
         case["exams"] = [
-            dict(exam, id=f"E{i}", allowed_room_ids=None, allowed_slot_ids=None) for i in range(9)
+            dict(exam, id=f"E{i}", allowed_slot_ids=None) for i in range(9)
         ]
         # The web API correctly limits V1 to four sessions. Exercise the shared
         # solver eligibility service directly for this larger synthetic case.
@@ -98,7 +98,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         self.assertEqual(exact.search_statistics.total_candidates, 8**9)
         self.assertEqual(report.methods["exact_search"].reason.code, exact.reason.code)
 
-    async def test_invalid_case_returns_422_from_eligibility(self) -> None:
+    async def test_removed_room_eligibility_field_returns_422(self) -> None:
         case = load_case()
         case["exams"][0]["allowed_room_ids"] = ["UNKNOWN"]
         response = await self.client.post("/api/schedules/eligibility", json={"case": case})
@@ -159,10 +159,9 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
         case = load_case()
         case["teachers"][0]["preferred_slot_ids"] = ["UNKNOWN"]
         invalid_cases.append(case)
-        for field, value in (("teacher_id", "UNKNOWN"), ("allowed_room_ids", ["UNKNOWN"])):
-            case = load_case()
-            case["exams"][0][field] = value
-            invalid_cases.append(case)
+        case = load_case()
+        case["exams"][0]["teacher_id"] = "UNKNOWN"
+        invalid_cases.append(case)
         case = load_case()
         case["teachers"][0]["preferred_slot_ids"] = ["MON_09", "MON_09"]
         invalid_cases.append(case)
@@ -286,7 +285,7 @@ class ScheduleApiTest(IsolatedAsyncioTestCase):
             {"id": "TUE_11", "day": "tue", "start_time": "11:00", "end_time": "13:00"},
         ]
         case["exams"] = [
-            dict(exam, id=f"E{i}", allowed_room_ids=None, allowed_slot_ids=None) for i in range(3)
+            dict(exam, id=f"E{i}", allowed_slot_ids=None) for i in range(3)
         ]
         report = await self.eligibility(case)
         methods = ["qaoa", "vqe"]

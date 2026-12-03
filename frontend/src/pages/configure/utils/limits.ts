@@ -29,7 +29,6 @@ function eligibleAssignmentsForSession(
         (teacher?.availableSlotIds == null || teacher.availableSlotIds.includes(timeslot.id))
       if (!slotAllowed) return count
       return count + draft.rooms.filter(room => room.capacity >= students &&
-        (session.allowedRoomIds == null || session.allowedRoomIds.includes(room.id)) &&
         (room.availableSlotIds == null || room.availableSlotIds.includes(timeslot.id))).length
     }, 0)
 }

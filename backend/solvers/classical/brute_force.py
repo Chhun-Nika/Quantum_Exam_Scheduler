@@ -20,7 +20,7 @@ def candidate_count(case: SchedulingCase) -> int:
     """Count all candidates Brute Force may check before hard validation."""
     return prod(
         sum(allows(exam.allowed_slot_ids, slot.id) for slot in case.slots)
-        * sum(allows(exam.allowed_room_ids, room.id) for room in case.rooms)
+        * len(case.rooms)
         for exam in case.exams
     )
 
@@ -44,7 +44,7 @@ def solve_brute_force(case: SchedulingCase, *, max_candidates: int = DEFAULT_MAX
     choices = [
         [ExamAssignment(exam_id=e.id, slot_id=s.id, room_id=r.id)
          for s in case.slots for r in case.rooms
-         if allows(e.allowed_slot_ids, s.id) and allows(e.allowed_room_ids, r.id)]
+         if allows(e.allowed_slot_ids, s.id)]
         for e in case.exams
     ]
 

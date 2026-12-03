@@ -2,7 +2,7 @@ from collections import defaultdict
 
 from ortools.sat.python import cp_model
 
-from backend.core.assignment_domain import allows, eligible_slot_rooms, fitting_rooms
+from backend.core.assignment_domain import eligible_slot_rooms, fitting_rooms
 from backend.core.case import SchedulingCase, TimeSlot
 from backend.core.result import ExamAssignment, RunReason
 
@@ -57,15 +57,15 @@ def build_feasibility_model(
                 resource_intervals["group", group_id].append(interval)
 
         if not exam_variables:
-            if not rooms_that_fit and any(allows(exam.allowed_room_ids, room.id) for room in case.rooms):
+            if not rooms_that_fit:
                 reason = RunReason(
                     code="no_eligible_room_with_sufficient_capacity",
-                    message=f"No eligible room seats all {exam.headcount} students for exam {exam.id}.",
+                    message=f"No configured room seats all {exam.headcount} students for exam {exam.id}.",
                 )
             else:
                 reason = RunReason(
                     code="no_eligible_assignment",
-                    message=f"Exam {exam.id} has no eligible room and slot combination.",
+                    message=f"Exam {exam.id} has no available room and slot combination.",
                 )
             return model, variables, reason
         # Each exam must use exactly one of its eligible choices.

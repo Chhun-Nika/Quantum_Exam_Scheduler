@@ -54,17 +54,6 @@ class TimetableValidationTest(TestCase):
         self.assertEqual(capacity.resources, [ResourceReference(kind="room", id="R60")])
         self.assertIn("59 seats for 60 students", capacity.message)
 
-    def test_room_eligibility_rejects_unlisted_rooms_and_empty_lists(self) -> None:
-        for allowed_rooms in (["R75"], []):
-            with self.subTest(allowed_rooms=allowed_rooms):
-                self.case.exams[0].allowed_room_ids = allowed_rooms
-                details = validate_timetable(self.case, self.assignments)
-                self.assertEqual(details.hard_violation_count, 1)
-                violation, = details.violations
-                self.assertEqual(violation.rule_id, "HC6")
-                self.assertEqual(violation.exam_ids, ["QC_FINAL"])
-                self.assertEqual(violation.resources, [ResourceReference(kind="room", id="R60")])
-
     def test_slot_restrictions_identify_session_teacher_and_room(self) -> None:
         self.case.exams[0].allowed_slot_ids = ["TUE_09"]
         self.case.teachers[0].available_slot_ids = ["TUE_09"]

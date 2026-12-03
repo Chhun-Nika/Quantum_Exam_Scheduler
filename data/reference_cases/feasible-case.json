@@ -6,16 +6,14 @@
       "subject": "Quantum Computing",
       "student_group_ids": ["G1", "G2"],
       "teacher_id": "T1",
-      "headcount": 30,
-      "allowed_room_ids": ["R1"]
+      "headcount": 30
     },
     {
       "id": "E2",
       "subject": "Machine Learning",
       "student_group_ids": ["G1"],
       "teacher_id": "T1",
-      "headcount": 20,
-      "allowed_room_ids": ["R2"]
+      "headcount": 20
     }
   ],
   "student_groups": [

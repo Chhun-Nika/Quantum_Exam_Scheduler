@@ -26,7 +26,6 @@ class ReferenceCasesTest(TestCase):
         self.assertEqual(set(assignments), set(exams))
         for exam_id, exam in exams.items():
             assignment = assignments[exam_id]
-            self.assertIn(assignment["room_id"], exam["allowed_room_ids"])
             self.assertGreaterEqual(rooms[assignment["room_id"]]["capacity"], exam["headcount"])
 
         score = expected["score"]
@@ -44,10 +43,7 @@ class ReferenceCasesTest(TestCase):
         case = load_fixture("infeasible-capacity-case.json")
         expected = load_fixture("infeasible-capacity-expected-result.json")
         exam = case["exams"][0]
-        eligible_rooms = {
-            room["id"]: room for room in case["rooms"] if room["id"] in exam["allowed_room_ids"]
-        }
 
         self.assertEqual(expected["outcome"], "infeasible_proven")
         self.assertEqual(expected["reason"]["code"], "no_eligible_room_with_sufficient_capacity")
-        self.assertTrue(all(room["capacity"] < exam["headcount"] for room in eligible_rooms.values()))
+        self.assertTrue(all(room["capacity"] < exam["headcount"] for room in case["rooms"]))

@@ -6,7 +6,6 @@ export type Session = {
   id: string
   groupId: string
   teacherId: string
-  allowedRoomIds?: string[] | null
   allowedSlotIds?: string[] | null
 }
 export type Subject = { id: string; name: string; code: string; sessions: Session[] }

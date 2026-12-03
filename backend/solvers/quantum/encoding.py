@@ -128,8 +128,7 @@ def build_one_hot_encoding(case: SchedulingCase) -> OneHotEncoding:
         teacher = teachers[exam.teacher_id]
         for slot in sorted(case.slots, key=lambda item: item.id):
             for room in sorted(case.rooms, key=lambda item: item.id):
-                if (room.capacity >= exam.headcount and allows(exam.allowed_room_ids, room.id)
-                        and allows(exam.allowed_slot_ids, slot.id)
+                if (room.capacity >= exam.headcount and allows(exam.allowed_slot_ids, slot.id)
                         and allows(teacher.available_slot_ids, slot.id)
                         and allows(room.available_slot_ids, slot.id)):
                     indices.append(len(assignments))

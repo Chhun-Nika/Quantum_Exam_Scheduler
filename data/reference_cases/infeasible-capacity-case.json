@@ -6,8 +6,7 @@
       "subject": "Quantum Computing",
       "student_group_ids": ["G1"],
       "teacher_id": "T1",
-      "headcount": 35,
-      "allowed_room_ids": ["R1"]
+      "headcount": 35
     }
   ],
   "student_groups": [

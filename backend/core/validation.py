@@ -58,9 +58,6 @@ def validate_timetable(
                     f"Room {room_id} has {room.capacity} seats for {exam.headcount} students.",
                     room_ref,
                 )
-            if _is_disallowed(room_id, exam.allowed_room_ids):
-                add_violation("HC6", exam_id, f"Room {room_id} is ineligible for exam {exam_id}.", room_ref)
-
         if known_slot and exam is not None:
             if _is_disallowed(slot_id, exam.allowed_slot_ids):
                 add_violation("HC7", exam_id, f"Slot {slot_id} is ineligible for exam {exam_id}.", slot_ref)

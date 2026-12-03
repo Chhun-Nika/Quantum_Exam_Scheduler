@@ -31,11 +31,11 @@ Files:
 - `data/reference_cases/infeasible-capacity-case.json`
 - `data/reference_cases/infeasible-capacity-expected-result.json`
 
-E1 has 35 students. Its only eligible room, R1, has capacity 30. Although the
+E1 has 35 students. The only configured room, R1, has capacity 30. Although the
 teacher and room are available in both slots, no assignment can satisfy the
 room-capacity hard constraint. The expected outcome is `infeasible_proven`
 with reason code `no_eligible_room_with_sufficient_capacity`.
 
 This fixture demonstrates the kind of clear explanation that the web app can
-show a scheduler: the input cannot be scheduled unless they choose a larger
-eligible room, reduce the session headcount, or change the session setup.
+show a scheduler: the input cannot be scheduled unless they add a larger room,
+reduce the session headcount, or change the session setup.

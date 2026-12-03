@@ -59,8 +59,7 @@ class ExamSession(ContractModel):
     student_group_ids: Annotated[list[Identifier], Field(min_length=1, max_length=4)]
     teacher_id: Identifier
     headcount: PositiveCount
-    # None allows all options at this stage. An empty list allows none.
-    allowed_room_ids: list[Identifier] | None = None
+    # None allows every slot at this stage. An empty list allows none.
     allowed_slot_ids: list[Identifier] | None = None
 
 
@@ -98,14 +97,13 @@ class SchedulingCase(ContractModel):
         unique_ids([exam.id for exam in self.exams], "exams")
         group_ids = unique_ids([group.id for group in self.student_groups], "student_groups")
         teacher_ids = unique_ids([teacher.id for teacher in self.teachers], "teachers")
-        room_ids = unique_ids([room.id for room in self.rooms], "rooms")
+        unique_ids([room.id for room in self.rooms], "rooms")
         slot_ids = unique_ids([slot.id for slot in self.slots], "slots")
 
         for exam in self.exams:
             field = f"exam {exam.id}"
             validate_references(exam.student_group_ids, group_ids, f"{field}.student_group_ids")
             validate_references([exam.teacher_id], teacher_ids, f"{field}.teacher_id")
-            validate_references(exam.allowed_room_ids, room_ids, f"{field}.allowed_room_ids")
             validate_references(exam.allowed_slot_ids, slot_ids, f"{field}.allowed_slot_ids")
         for teacher in self.teachers:
             validate_references(teacher.available_slot_ids, slot_ids, f"teacher {teacher.id}.available_slot_ids")

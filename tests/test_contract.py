@@ -17,17 +17,6 @@ class CaseContractTest(TestCase):
     def setUp(self) -> None:
         self.case = SchedulingCase.model_validate_json(EXAMPLE_PATH.read_bytes()).model_dump()
 
-    def test_empty_eligibility_is_distinct_from_unrestricted(self) -> None:
-        self.case["exams"][0]["allowed_room_ids"] = []
-        case = SchedulingCase.model_validate(self.case)
-        self.assertEqual(case.exams[0].allowed_room_ids, [])
-        self.assertIsNone(case.exams[1].allowed_room_ids)
-
-    def test_unknown_room_is_an_input_error(self) -> None:
-        self.case["exams"][0]["allowed_room_ids"] = ["unknown"]
-        with self.assertRaisesRegex(ValidationError, "QC_FINAL.allowed_room_ids.*unknown"):
-            SchedulingCase.model_validate(self.case)
-
     def test_invalid_slot_interval_is_an_input_error(self) -> None:
         self.case["slots"][0]["end_time"] = "09:00"
         with self.assertRaisesRegex(ValidationError, "start_time must be before end_time"):

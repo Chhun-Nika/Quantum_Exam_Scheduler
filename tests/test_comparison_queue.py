@@ -166,7 +166,7 @@ class ComparisonJobServiceTest(TestCase):
         ]
         case["rooms"] = [dict(room, capacity=40, available_slot_ids=None) for room in case["rooms"]]
         case["exams"] = [
-            dict(case["exams"][0], id=f"E{i}", allowed_room_ids=None, allowed_slot_ids=None)
+            dict(case["exams"][0], id=f"E{i}", allowed_slot_ids=None)
             for i in range(3)
         ]
         runner_called = False
