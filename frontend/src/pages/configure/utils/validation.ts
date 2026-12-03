@@ -18,8 +18,12 @@ export function validate(draft: Draft) {
     draft.subjects.every(subject => subject.name.trim() && subject.sessions.length &&
       subject.sessions.every(session =>
         draft.teachers.some(teacher => teacher.id === session.teacherId) &&
-        draft.groups.some(group => group.id === session.groupId && positive(group.students))) &&
-      new Set(subject.sessions.map(session => session.groupId)).size === subject.sessions.length)
+        session.groupIds.length > 0 && session.groupIds.length <= V1_LIMITS.groupsPerSession &&
+        new Set(session.groupIds).size === session.groupIds.length &&
+        session.groupIds.every(groupId =>
+          draft.groups.some(group => group.id === groupId && positive(group.students)))) &&
+      new Set(subject.sessions.flatMap(session => session.groupIds)).size ===
+        subject.sessions.reduce((total, session) => total + session.groupIds.length, 0))
   const rooms = Boolean(draft.rooms.length) &&
     draft.rooms.every(room => room.name.trim() && boundedPositive(room.capacity, V1_LIMITS.roomCapacity))
   const daysValid = days.length > 0 && days.length <= V1_LIMITS.days &&

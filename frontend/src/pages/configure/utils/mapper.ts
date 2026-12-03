@@ -5,9 +5,10 @@ export function toCase(draft: Draft) {
     exams: draft.subjects.flatMap(subject => subject.sessions.map(session => ({
       id: session.id,
       subject: subject.name.trim(),
-      student_group_ids: [session.groupId],
+      student_group_ids: session.groupIds,
       teacher_id: session.teacherId,
-      headcount: draft.groups.find(group => group.id === session.groupId)?.students ?? 0,
+      headcount: session.groupIds.reduce((total, groupId) =>
+        total + (draft.groups.find(group => group.id === groupId)?.students ?? 0), 0),
       allowed_slot_ids: session.allowedSlotIds,
     }))),
     student_groups: draft.groups.map(group => ({

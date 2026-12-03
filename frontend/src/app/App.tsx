@@ -12,7 +12,23 @@ import { checkEligibility } from '@/services/api'
 function readDraft(): Draft {
   try {
     const saved = localStorage.getItem(storageKey)
-    if (saved) return JSON.parse(saved) as Draft
+    if (saved) {
+      const parsed = JSON.parse(saved) as Draft
+      return {
+        ...parsed,
+        subjects: parsed.subjects.map(subject => ({
+          ...subject,
+          sessions: subject.sessions.map(session => {
+            const legacy = session as typeof session & { groupId?: string }
+            const { groupId, ...current } = legacy
+            return {
+              ...current,
+              groupIds: Array.isArray(session.groupIds) ? session.groupIds : groupId ? [groupId] : [],
+            }
+          }),
+        })),
+      }
+    }
   } catch {
     return exampleDraft()
   }

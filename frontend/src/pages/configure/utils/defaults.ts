@@ -6,14 +6,14 @@ export function exampleDraft(): Draft {
   return {
     subjects: [
       { id: 'ml', name: 'Machine Learning', code: 'CS-402', sessions: [
-        { id: 'ML_G1', groupId: 'G1', teacherId: 'T1' },
-        { id: 'ML_G2', groupId: 'G2', teacherId: 'T2' },
+        { id: 'ML_G1', groupIds: ['G1'], teacherId: 'T1' },
+        { id: 'ML_G2', groupIds: ['G2'], teacherId: 'T2' },
       ] },
       { id: 'qc', name: 'Quantum Computing', code: 'QC-410', sessions: [
-        { id: 'QC_G3', groupId: 'G3', teacherId: 'T3' },
+        { id: 'QC_G3', groupIds: ['G3'], teacherId: 'T3' },
       ] },
       { id: 'ds', name: 'Data Structures', code: 'CS-204', sessions: [
-        { id: 'DS_G4', groupId: 'G4', teacherId: 'T4' },
+        { id: 'DS_G4', groupIds: ['G4'], teacherId: 'T4' },
       ] },
     ],
     teachers: [

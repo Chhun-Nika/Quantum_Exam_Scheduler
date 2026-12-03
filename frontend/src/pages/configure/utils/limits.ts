@@ -22,7 +22,8 @@ function eligibleAssignmentsForSession(
   session: Draft['subjects'][number]['sessions'][number],
   timeslots = draft.availability.flatMap(item => item.timeslots),
 ) {
-    const students = draft.groups.find(group => group.id === session.groupId)?.students ?? 0
+    const students = session.groupIds.reduce((total, groupId) =>
+      total + (draft.groups.find(group => group.id === groupId)?.students ?? 0), 0)
     const teacher = draft.teachers.find(item => item.id === session.teacherId)
     return timeslots.reduce((count, timeslot) => {
       const slotAllowed = (session.allowedSlotIds == null || session.allowedSlotIds.includes(timeslot.id)) &&

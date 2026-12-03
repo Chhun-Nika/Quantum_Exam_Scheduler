@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Dropdown, Icon, LimitBadge } from '@/components/ui'
+import { Button, Dropdown, Icon, LimitBadge, MultiSelectDropdown } from '@/components/ui'
 import { newId } from '../utils/draft'
 import { V1_LIMITS } from '../utils/limits'
 import { boundedPositive } from '../utils/validation'
@@ -7,7 +7,7 @@ import type { Draft, Group, Session, Subject, Teacher } from '@/models/schedulin
 
 type Update = (transform: (draft: Draft) => Draft) => void
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
-const emptySession = (): Session => ({ id: newId(), groupId: '', teacherId: '' })
+const emptySession = (): Session => ({ id: newId(), groupIds: [], teacherId: '' })
 
 export function Directory({ draft, update }: { draft: Draft; update: Update }) {
   const [teacherName, setTeacherName] = useState('')
@@ -89,8 +89,9 @@ export function Directory({ draft, update }: { draft: Draft; update: Update }) {
               ...previous,
               groups: previous.groups.filter(item => item.id !== group.id),
               subjects: previous.subjects.map(subject => ({ ...subject,
-                sessions: subject.sessions.map(session => session.groupId === group.id
-                  ? { ...session, groupId: '' } : session),
+                sessions: subject.sessions.map(session => ({
+                  ...session, groupIds: session.groupIds.filter(groupId => groupId !== group.id),
+                })),
               })),
             }))}><Icon name="trash" size={17} /></Button>
           </div>)}
@@ -186,31 +187,41 @@ export function SubjectAccordion({ subject, groups, teachers, totalSessions, exp
     <div className="accordion-body" id={`subject-${subject.id}`} inert={!expanded}>
       <div className="accordion-clip"><div className="subject-body">
         <div className="session-grid session-labels" aria-hidden="true">
-          <span>Student group</span><span>Assigned teacher</span><span>Students</span><span />
+          <span>Student groups</span><span>Assigned teacher</span><span>Students</span><span />
         </div>
-        {subject.sessions.map((session, index) => <div className="session-grid" key={session.id}>
-          <Dropdown label={`Student group for ${name} session ${index + 1}`} value={session.groupId}
-            placeholder="Select group" emptyMessage="Add a student group before assigning this session."
-            options={groups.map(group => ({ value: group.id, label: group.name || 'Unnamed group',
-              disabled: subject.sessions.some(item => item.id !== session.id && item.groupId === group.id),
-            }))} onChange={groupId => editSession(session.id, { groupId })} />
+        {subject.sessions.map((session, index) => {
+          const students = session.groupIds.reduce((total, groupId) =>
+            total + (groups.find(group => group.id === groupId)?.students ?? 0), 0)
+          return <div className="session-entry" key={session.id}>
+          <div className="session-grid">
+            <MultiSelectDropdown label={`Student groups for ${name} session ${index + 1}`} values={session.groupIds}
+              placeholder="Select groups" emptyMessage="Add a student group before assigning this session."
+              maximum={V1_LIMITS.groupsPerSession}
+              options={groups.map(group => ({ value: group.id,
+                label: group.name || 'Unnamed group',
+                disabled: subject.sessions.some(item => item.id !== session.id && item.groupIds.includes(group.id)),
+              }))} onChange={groupIds => editSession(session.id, { groupIds })} />
           <Dropdown label={`Assigned teacher for ${name} session ${index + 1}`} value={session.teacherId}
             placeholder="Select teacher" emptyMessage="Add a teacher before assigning this session."
             options={teachers.map(teacher => ({ value: teacher.id, label: teacher.name || 'Unnamed teacher' }))}
             onChange={teacherId => editSession(session.id, { teacherId })} />
           <label className="session-enrollment">
             <input aria-label={`Student count for ${name} session ${index + 1}`} readOnly
-              value={groups.find(group => group.id === session.groupId)?.students ?? ''} placeholder="—" />
+              value={students || ''} placeholder="—" />
             <span>students</span>
           </label>
           <Button variant="icon" aria-label={`Remove ${name} session ${index + 1}`} onClick={() => onChange({
             sessions: subject.sessions.filter(item => item.id !== session.id),
           })}><Icon name="trash" size={17} /></Button>
-        </div>)}
+          </div>
+          {session.groupIds.length > 1 && <div className="session-combination-row">
+            <span className="combined-session-label">Combined examination</span>
+          </div>}
+        </div>})}
         <Button variant="text" disabled={totalSessions >= V1_LIMITS.sessions}
           onClick={() => totalSessions < V1_LIMITS.sessions &&
             onChange({ sessions: [...subject.sessions, emptySession()] })}>
-          <Icon name="plus" size={16} /> Add group to {name}
+          <Icon name="plus" size={16} /> Add examination session
         </Button>
       </div></div>
     </div>
@@ -253,6 +264,6 @@ export function SessionsEditor({ draft, update, valid }: { draft: Draft; update:
         if (expanded === editedSubject.id) setExpanded(undefined)
         setEditing(undefined)
       } : undefined} />}
-    {!valid && <p className="issue" role="status">Add up to four named subjects and sessions, then assign a group and teacher to each session. Group sizes must be from 1 to 200.</p>}
+    {!valid && <p className="issue" role="status">Add up to four named subjects and sessions, then assign one to four unique groups and one teacher to each session. Group sizes must be from 1 to 200.</p>}
   </div>
 }

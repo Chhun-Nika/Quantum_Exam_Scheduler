@@ -65,14 +65,16 @@ export function timetableSessions(run: SolverRun, draft: Draft) {
     const session = subject?.sessions.find(item => item.id === assignment.exam_id)
     const day = draft.availability.find(item => item.timeslots.some(slot => slot.id === assignment.slot_id))
     const slot = day?.timeslots.find(item => item.id === assignment.slot_id)
-    const group = draft.groups.find(item => item.id === session?.groupId)
+    const groups = session?.groupIds.map(groupId => draft.groups.find(item => item.id === groupId)) ?? []
     const teacher = draft.teachers.find(item => item.id === session?.teacherId)
     const room = draft.rooms.find(item => item.id === assignment.room_id)
-    if (!subject || !session || !day || !slot || !group || !teacher || !room) return []
+    if (!subject || !session || !day || !slot || !groups.length || groups.some(group => !group) || !teacher || !room) return []
+    const resolvedGroups = groups.filter(group => group != null)
     return [{
       id: session.id, subjectId: subject.id, code: subject.code, name: subject.name,
-      group: group.name, teacher: teacher.name, room: room.name, day: day.day,
-      slotId: slot.id, start: slot.start, end: slot.end, students: group.students,
+      group: resolvedGroups.map(group => group.name).join(', '), teacher: teacher.name, room: room.name, day: day.day,
+      slotId: slot.id, start: slot.start, end: slot.end,
+      students: resolvedGroups.reduce((total, group) => total + group.students, 0),
     }]
   })
 }

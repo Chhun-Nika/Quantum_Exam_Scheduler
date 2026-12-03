@@ -88,6 +88,41 @@ export function Dropdown({ label, value, placeholder, emptyMessage, options, onC
   </MenuPrimitive.Root>
 }
 
+export function MultiSelectDropdown({ label, values, placeholder, emptyMessage, options, maximum, onChange }: {
+  label: string; values: string[]; placeholder: string; emptyMessage: string;
+  options: DropdownOption[]; maximum?: number; onChange: (values: string[]) => void
+}) {
+  const selected = options.filter(option => values.includes(option.value))
+  const selectedLabel = selected.map(option => option.label).join(', ')
+  return <MenuPrimitive.Root>
+    <MenuPrimitive.Trigger className="dropdown-trigger multi-select-trigger" aria-label={label}>
+      <span className={selected.length ? '' : 'dropdown-placeholder'}>{selectedLabel || placeholder}</span>
+      <Icon name="down" size={16} />
+    </MenuPrimitive.Trigger>
+    <MenuPrimitive.Portal>
+      <MenuPrimitive.Positioner className="dropdown-positioner" sideOffset={4} align="start">
+        <MenuPrimitive.Popup className="dropdown-popup">
+          {!options.length && <p className="dropdown-empty">{emptyMessage}</p>}
+          {options.map(option => {
+            const checked = values.includes(option.value)
+            const limitReached = maximum != null && values.length >= maximum && !checked
+            return <MenuPrimitive.CheckboxItem className="dropdown-item" key={option.value}
+              checked={checked} disabled={option.disabled || limitReached} closeOnClick={false}
+              onCheckedChange={next => onChange(next
+                ? [...values, option.value]
+                : values.filter(value => value !== option.value))}>
+              <span>{option.label}</span>
+              <MenuPrimitive.CheckboxItemIndicator className="dropdown-indicator">
+                <Icon name="check" size={15} />
+              </MenuPrimitive.CheckboxItemIndicator>
+            </MenuPrimitive.CheckboxItem>
+          })}
+        </MenuPrimitive.Popup>
+      </MenuPrimitive.Positioner>
+    </MenuPrimitive.Portal>
+  </MenuPrimitive.Root>
+}
+
 export function LimitBadge({ current, maximum, label }: {
   current: number; maximum: number; label: string
 }) {

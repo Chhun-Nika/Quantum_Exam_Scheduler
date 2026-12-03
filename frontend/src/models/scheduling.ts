@@ -4,7 +4,7 @@ export type Teacher = { id: string; name: string; preferredSlotIds: string[]; av
 export type Group = { id: string; name: string; students: number }
 export type Session = {
   id: string
-  groupId: string
+  groupIds: string[]
   teacherId: string
   allowedSlotIds?: string[] | null
 }
