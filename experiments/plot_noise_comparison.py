@@ -51,7 +51,7 @@ def main() -> None:
                         default=("depolarizing", "bit_flip", "phase_flip", "readout"))
     parser.add_argument("--rates", nargs="+", type=float, default=(0, 0.01, 0.02, 0.03, 0.04, 0.05),
                         help="Error probabilities from 0 to 0.05; 0 is the ideal baseline.")
-    parser.add_argument("--shots", type=int, default=1024)
+    parser.add_argument("--shots", type=int, default=4096)
     parser.add_argument("--estimation-shots", type=int, default=128,
                         help="Noisy VQE shots per optimizer evaluation; final measurement still uses --shots.")
     parser.add_argument("--evaluations", type=int, default=100)

@@ -25,7 +25,7 @@ class QAOAConfig:
     qubit_limit: int = 16
     repetitions: int = 1
     max_evaluations: int = 100
-    shots: int = 1024
+    shots: int = 4096
     seed: int = 42
     noise: AerNoiseConfig | None = None
 

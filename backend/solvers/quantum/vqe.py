@@ -28,7 +28,7 @@ class VQEConfig:
     qubit_limit: int = 16
     layers: int = 1
     max_evaluations: int = 100
-    shots: int = 1024
+    shots: int = 4096
     estimation_shots: int = 128
     seed: int = 42
     noise: AerNoiseConfig | None = None

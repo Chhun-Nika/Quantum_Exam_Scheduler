@@ -36,7 +36,7 @@ one was measured. `no_feasible_found` remains a valid outcome for an
 approximate algorithm and does not prove the scheduling case infeasible.
 
 Noisy VQE uses `estimation_shots` (default 128) for each optimizer evaluation
-and `shots` (default 1024) for the final timetable measurement. Paired VQE
+and `shots` (default 4096) for the final timetable measurement. Paired VQE
 runs use Aer's sampled statevector estimator for both conditions, rather than
 an exact ideal expectation, so optimizer conditions are matched. The
 optimizer-shot budget and estimation mode are recorded in `optimizer_settings`.
@@ -61,7 +61,7 @@ bitstring and its count/probability.
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.plot_measurement_distribution data/optimization-demo.json `
-  --method vqe --model depolarizing --rate 0.01 --shots 1024 --evaluations 100 `
+  --method vqe --model depolarizing --rate 0.01 --shots 4096 --evaluations 100 `
   --output vqe-depolarizing-distribution.png
 ```
 

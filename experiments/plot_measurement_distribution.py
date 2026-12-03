@@ -30,7 +30,7 @@ def main() -> None:
                         default="depolarizing")
     parser.add_argument("--rate", type=float, required=True, help="Noise probability from 0 to 0.05.")
     parser.add_argument("--readout-error", type=float, default=0.0)
-    parser.add_argument("--shots", type=int, default=1024)
+    parser.add_argument("--shots", type=int, default=4096)
     parser.add_argument("--estimation-shots", type=int, default=128)
     parser.add_argument("--evaluations", type=int, default=100)
     parser.add_argument("--seed", type=int, default=42)

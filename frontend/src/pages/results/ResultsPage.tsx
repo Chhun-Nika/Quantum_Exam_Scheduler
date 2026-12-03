@@ -648,7 +648,7 @@ export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: 
 
   return <div className="results-page">
     <header className="page-heading results-page-heading"><div><h1>Results</h1><p className="intro">Compare solver outputs and inspect the generated timetables.</p></div>
-      <Button variant="text" onClick={onBack}><Icon name="right" size={15} /> Back to Generate</Button></header>
+      <Button variant="text" onClick={onBack}>Back to Generate</Button></header>
     <SolverResults runs={response.runs} selectedId={selected?.run_id}
       onSelect={run => select(run, true)} onDetails={setDetailRun} />
     {pollError && <div className="results-poll-error" role="alert"><Icon name="warning" size={17} />
