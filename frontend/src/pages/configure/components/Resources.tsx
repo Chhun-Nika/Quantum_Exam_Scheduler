@@ -4,7 +4,7 @@ import { newId } from '../utils/draft'
 import { V1_LIMITS } from '../utils/limits'
 import { boundedPositive } from '../utils/validation'
 import { weekdayIndex, weekdayLabel, weekdayShort, weekdays } from '../utils/weekdays'
-import type { AvailabilityDay, Room, Timeslot, Weekday } from '@/models/scheduling'
+import type { AvailabilityDay, Room, Teacher, Timeslot, Weekday } from '@/models/scheduling'
 
 export function RoomRow({ room, index, onChange, onDelete }: {
   room: Room; index: number; onChange: (changes: Partial<Room>) => void; onDelete: () => void
@@ -181,4 +181,69 @@ export function AvailabilityEditor({ availability, validDays, validSlots, onChan
       Add one or two complete timeslots per day, with four at most. Timeslots on the same day cannot overlap.
     </p>}
   </div>
+}
+
+export function TeacherAvailabilityEditor({ teachers, availability, onChange }: {
+  teachers: Teacher[]; availability: AvailabilityDay[];
+  onChange: (teacherId: string, availableSlotIds: string[] | null) => void
+}) {
+  const timeslots = availability.flatMap(item =>
+    item.timeslots.map(timeslot => ({ ...timeslot, day: item.day })))
+  const allSlotIds = timeslots.map(timeslot => timeslot.id)
+
+  return <section className="teacher-availability" aria-labelledby="teacher-availability-title">
+    <div className="teacher-availability-heading">
+      <h3 id="teacher-availability-title">Teacher availability</h3>
+      <p>Optional. Mark only the times when an assigned teacher cannot supervise an examination.</p>
+    </div>
+    <div className="teacher-availability-list">
+      {teachers.map(teacher => {
+        const available = new Set(teacher.availableSlotIds ?? allSlotIds)
+        const unavailableCount = timeslots.filter(timeslot => !available.has(timeslot.id)).length
+        const noAvailableSlots = Boolean(timeslots.length) && available.size === 0
+        const name = teacher.name || 'Unnamed teacher'
+        return <article className={`teacher-availability-item${noAvailableSlots ? ' teacher-availability-invalid' : ''}`}
+          key={teacher.id}>
+          <header className="teacher-availability-item-header">
+            <span className="teacher-avatar" aria-hidden="true">
+              {name.trim().split(/\s+/).at(-1)?.[0]?.toUpperCase()}
+            </span>
+            <strong>{name}</strong>
+            <span className={`teacher-selection-count ${unavailableCount ? 'teacher-unavailable-count' : 'teacher-selection-empty'}`}>
+              {unavailableCount ? `${unavailableCount} unavailable` : 'Available in all'}
+            </span>
+            <Button className="teacher-clear" variant="text" disabled={!unavailableCount}
+              onClick={() => onChange(teacher.id, null)}
+              aria-label={`Clear availability exceptions for ${name}`}>Clear</Button>
+          </header>
+          <div className="teacher-timeslot-options">
+            {timeslots.map(timeslot => {
+              const unavailable = !available.has(timeslot.id)
+              return <button type="button" key={timeslot.id} aria-pressed={unavailable}
+                className={`teacher-timeslot-chip teacher-unavailable-chip${unavailable ? ' teacher-timeslot-unavailable' : ''}`}
+                onClick={() => {
+                  const nextAvailable = new Set(available)
+                  if (unavailable) nextAvailable.add(timeslot.id)
+                  else nextAvailable.delete(timeslot.id)
+                  const selected = allSlotIds.filter(id => nextAvailable.has(id))
+                  onChange(teacher.id, selected.length === allSlotIds.length ? null : selected)
+                }}>
+                <span className="timeslot-selection-indicator">
+                  {unavailable && <Icon name="close" size={11} strokeWidth={2.2} />}
+                </span>
+                <span>{weekdayLabel(timeslot.day)} {timeslot.start}–{timeslot.end}</span>
+              </button>
+            })}
+            {!timeslots.length && <p className="teacher-timeslot-empty">Add schedule timeslots before setting teacher availability.</p>}
+          </div>
+          {noAvailableSlots && <p className="teacher-availability-error" role="status">
+            Keep at least one timeslot available for this assigned teacher.
+          </p>}
+        </article>
+      })}
+      {!teachers.length && <div className="teacher-preference-empty">
+        Assign a teacher to an examination session to configure availability.
+      </div>}
+    </div>
+  </section>
 }

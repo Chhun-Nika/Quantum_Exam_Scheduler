@@ -542,7 +542,31 @@ input[aria-invalid="true"]:focus { border-color: #c65d4f; box-shadow: inset 0 0 
 }
 .teacher-timeslot-selected .timeslot-selection-indicator { border-color: #1b5e45; background: #1b5e45; }
 .teacher-timeslot-chip:focus-visible { outline: 2px solid rgba(27, 94, 69, .45); outline-offset: 2px; }
+.teacher-timeslot-disabled { cursor: not-allowed; opacity: .55; }
+.teacher-timeslot-disabled:hover { border-color: #dfe5e1; background: #fff; }
 .teacher-timeslot-empty, .teacher-preference-empty { padding: 12px; color: #7b8881; font-size: 12.5px; text-align: center; }
+
+.teacher-availability {
+  display: grid; gap: 12px; margin-top: 6px; padding-top: 18px; border-top: 1px solid #edf0ee;
+}
+.teacher-availability-heading { display: grid; gap: 4px; }
+.teacher-availability-heading h3 { color: #1c2b25; font-size: 15px; font-weight: 600; }
+.teacher-availability-heading p { color: #6b7a72; font-size: 12.5px; line-height: 1.45; }
+.teacher-availability-list { display: grid; gap: 10px; }
+.teacher-availability-item {
+  padding: 14px; border: 1px solid #e1e6e3; border-radius: 14px; background: #fafbfa;
+}
+.teacher-availability-item-header { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-bottom: 12px; }
+.teacher-availability-item-header > strong { min-width: 0; flex: 1; color: #24382f; font-size: 14px; }
+.teacher-unavailable-count { background: #fbf1e3; color: #9a642b; }
+.teacher-unavailable-chip.teacher-timeslot-unavailable {
+  border-color: #e2c7a5; background: #fbf3e8; color: #8a5a27;
+}
+.teacher-timeslot-unavailable .timeslot-selection-indicator {
+  border-color: #c98d4e; background: #c98d4e; color: #fff;
+}
+.teacher-availability-invalid { border-color: #df9b92; background: #fff8f7; }
+.teacher-availability-error { margin-top: 9px; color: #a3473d; font-size: 12.5px; }
 
 .summary-panel {
   position: sticky;

@@ -5,7 +5,7 @@ import type { ValidationState } from './utils/validation'
 import type { Draft } from '@/models/scheduling'
 import type { EligibilityReport } from '@/models/results'
 import { PreferencesEditor } from './components/Preferences'
-import { AvailabilityEditor, RoomsEditor } from './components/Resources'
+import { AvailabilityEditor, RoomsEditor, TeacherAvailabilityEditor } from './components/Resources'
 import { Directory, SessionsEditor } from './components/Sessions'
 import { V1_LIMITS } from './utils/limits'
 
@@ -65,6 +65,17 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
             onChange={availability => update(previous => availability.length <= V1_LIMITS.days &&
               availability.every(item => item.timeslots.length <= V1_LIMITS.timeslotsPerDay)
               ? withAvailability(previous, availability) : previous)} />
+          <TeacherAvailabilityEditor teachers={assignedTeachers} availability={draft.availability}
+            onChange={(teacherId, availableSlotIds) => update(previous => ({
+              ...previous,
+              teachers: previous.teachers.map(teacher => teacher.id === teacherId ? {
+                ...teacher,
+                availableSlotIds,
+                preferredSlotIds: availableSlotIds == null
+                  ? teacher.preferredSlotIds
+                  : teacher.preferredSlotIds.filter(id => availableSlotIds.includes(id)),
+              } : teacher),
+            }))} />
         </SectionCard>
         <SectionCard icon="sliders" title="Optimization preferences"
           description="Optional goals improve schedule quality but never override hard constraints."

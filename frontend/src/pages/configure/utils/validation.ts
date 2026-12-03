@@ -10,6 +10,7 @@ export const boundedPositive = (value: number, maximum: number) => positive(valu
 export function validate(draft: Draft) {
   const sessions = draft.subjects.flatMap(subject => subject.sessions)
   const slots = draft.availability.flatMap(item => item.timeslots)
+  const slotIds = new Set(slots.map(slot => slot.id))
   const days = draft.availability.map(item => item.day)
   const directory = draft.teachers.every(teacher => teacher.name.trim()) &&
     draft.groups.every(group => group.name.trim() && boundedPositive(group.students, V1_LIMITS.studentsPerGroup))
@@ -30,7 +31,18 @@ export function validate(draft: Draft) {
     return ordered.every((slot, index) => isTime(slot.start) && isTime(slot.end) &&
       slot.start < slot.end && (index === 0 || ordered[index - 1].end <= slot.start))
   })
-  const preferences = Object.values(draft.preferences).every(preference =>
+  const teacherAvailability = draft.teachers.every(teacher => teacher.availableSlotIds == null ||
+    new Set(teacher.availableSlotIds).size === teacher.availableSlotIds.length &&
+    teacher.availableSlotIds.every(id => slotIds.has(id))) && sessions.every(session => {
+      const teacher = draft.teachers.find(item => item.id === session.teacherId)
+      return Boolean(teacher && slots.some(slot =>
+        teacher.availableSlotIds == null || teacher.availableSlotIds.includes(slot.id)))
+    })
+  const teacherPreferences = draft.teachers.every(teacher =>
+    new Set(teacher.preferredSlotIds).size === teacher.preferredSlotIds.length &&
+    teacher.preferredSlotIds.every(id => slotIds.has(id) &&
+      (teacher.availableSlotIds == null || teacher.availableSlotIds.includes(id))))
+  const preferences = teacherPreferences && Object.values(draft.preferences).every(preference =>
     Number.isInteger(preference.weight) && preference.weight >= (preference.enabled ? 1 : 0) &&
     preference.weight <= V1_LIMITS.weight)
   const inputLimits = draft.subjects.length <= V1_LIMITS.subjects &&
@@ -46,9 +58,10 @@ export function validate(draft: Draft) {
     days: daysValid,
     slots: slotsValid,
     preferences,
+    teacherAvailability,
     inputLimits,
     capacityWarning,
-    ready: exams && rooms && daysValid && slotsValid && preferences && inputLimits,
+    ready: exams && rooms && daysValid && slotsValid && teacherAvailability && preferences && inputLimits,
     sessions: sessions.length,
     slotsTotal: slots.length,
   }

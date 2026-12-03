@@ -40,14 +40,16 @@ export function TeacherSlotGrid({ teacher, availability, onChange }: {
   const name = teacher.name || 'Unnamed teacher'
   const timeslots = availability.flatMap(item => item.timeslots.map(timeslot => ({ ...timeslot, day: item.day })))
   const timeslotIds = new Set(timeslots.map(timeslot => timeslot.id))
-  const selectedIds = teacher.preferredSlotIds.filter(id => timeslotIds.has(id))
+  const availableIds = new Set(teacher.availableSlotIds ?? timeslotIds)
+  const selectedIds = teacher.preferredSlotIds.filter(id => timeslotIds.has(id) && availableIds.has(id))
+  const availableCount = timeslots.filter(timeslot => availableIds.has(timeslot.id)).length
   const count = selectedIds.length
   return <article className="teacher-preference-item">
     <header className="teacher-preference-item-header">
       <span className="teacher-avatar" aria-hidden="true">{name.trim().split(/\s+/).at(-1)?.[0]?.toUpperCase()}</span>
       <strong>{name}</strong>
       <span className={`teacher-selection-count ${count ? '' : 'teacher-selection-empty'}`}>
-        {count ? `${count} of ${timeslots.length} selected` : 'None selected'}
+        {count ? `${count} of ${availableCount} selected` : 'None selected'}
       </span>
       <Button className="teacher-clear" variant="text" disabled={!count}
         onClick={() => onChange([])} aria-label={`Clear all preferences for ${name}`}>Clear</Button>
@@ -55,13 +57,15 @@ export function TeacherSlotGrid({ teacher, availability, onChange }: {
     <div className="teacher-timeslot-options">
       {timeslots.map(timeslot => {
         const selected = selectedIds.includes(timeslot.id)
-        return <button type="button" key={timeslot.id} aria-pressed={selected}
-          className={`teacher-timeslot-chip ${selected ? 'teacher-timeslot-selected' : ''}`}
+        const unavailable = !availableIds.has(timeslot.id)
+        return <button type="button" key={timeslot.id} aria-pressed={selected} disabled={unavailable}
+          aria-label={`${weekdayLabel(timeslot.day)} ${timeslot.start} to ${timeslot.end}${unavailable ? ', unavailable' : ''}`}
+          className={`teacher-timeslot-chip ${selected ? 'teacher-timeslot-selected' : ''}${unavailable ? ' teacher-timeslot-disabled' : ''}`}
           onClick={() => onChange(selected
             ? selectedIds.filter(id => id !== timeslot.id)
             : [...selectedIds, timeslot.id])}>
           <span className="timeslot-selection-indicator">{selected && <Icon name="check" size={12} strokeWidth={2.2} />}</span>
-          <span>{weekdayLabel(timeslot.day)} {timeslot.start}–{timeslot.end}</span>
+          <span>{weekdayLabel(timeslot.day)} {timeslot.start}–{timeslot.end}{unavailable ? ' · Unavailable' : ''}</span>
         </button>
       })}
       {!timeslots.length && <p className="teacher-timeslot-empty">Add schedule timeslots to configure preferences.</p>}
