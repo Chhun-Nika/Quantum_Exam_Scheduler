@@ -1,0 +1,45 @@
+{
+  "run_settings": {
+    "seeds": [42, 43, 44],
+    "shots": 4096,
+    "max_evaluations": 30,
+    "qaoa_repetitions": 1,
+    "vqe_layers": 1
+  },
+  "fixtures": {
+    "demo_8": {"path": "data/optimization-demo.json", "qubits": 8, "one_hot_candidates": 16, "feasible": 12},
+    "demo_12": {"path": "data/optimization-demo-12qubit.json", "qubits": 12, "one_hot_candidates": 64, "feasible": 16},
+    "demo_16": {"path": "data/optimization-demo-16qubit.json", "qubits": 16, "one_hot_candidates": 256, "feasible": 16},
+    "soft_demo": {"path": "tests/data/tiny-optimization-case.json", "qubits": 12, "one_hot_candidates": 36, "feasible": 24}
+  },
+  "scenarios": {
+    "problem_size": {
+      "conditions": {
+        "8 qubits": {"fixture": "demo_8"},
+        "12 qubits": {"fixture": "demo_12"},
+        "16 qubits": {"fixture": "demo_16"}
+      }
+    },
+    "soft_constraint_optimization": {
+      "common_weights": {"s1": 1.0, "s2": 1.0, "s3": 1.0},
+      "conditions": {
+        "Off": {"fixture": "soft_demo", "soft_objectives_enabled": false},
+        "On": {"fixture": "soft_demo", "soft_objectives_enabled": true}
+      }
+    },
+    "qaoa_depth": {
+      "quantum_methods": ["QAOA"],
+      "conditions": {
+        "QAOA p=1": {"fixture": "demo_8", "qaoa_repetitions": 1},
+        "QAOA p=2": {"fixture": "demo_8", "qaoa_repetitions": 2}
+      }
+    },
+    "quantum_noise": {
+      "conditions": {
+        "0% readout error": {"fixture": "demo_8", "readout_error_rate": 0.0},
+        "1% readout error": {"fixture": "demo_8", "readout_error_rate": 0.01},
+        "3% readout error": {"fixture": "demo_8", "readout_error_rate": 0.03}
+      }
+    }
+  }
+}
