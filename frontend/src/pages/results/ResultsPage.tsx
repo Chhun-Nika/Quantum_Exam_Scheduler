@@ -131,7 +131,8 @@ function TimetableGrid({ run, draft, differences = new Set<string>(), scrollRef,
     [`${slot.start}-${slot.end}`, { start: slot.start, end: slot.end }] as const))).values()]
     .sort((a, b) => a.start.localeCompare(b.start))
   return <>
-    <div className="timetable-scroll" ref={scrollRef} onScroll={event => {
+    <div className="timetable-scroll results-scroll" role="region"
+      aria-label={`${methodDetails[run.method].name} timetable`} tabIndex={0} ref={scrollRef} onScroll={event => {
       setTooltip(undefined)
       onScroll?.(event)
     }}>
@@ -264,7 +265,7 @@ function ComparisonPanel({ runs, selectedId, onSelect }: { runs: SolverRun[]; se
   const lowestRuntime = Math.min(...valid.map(run => run.elapsed_ms ?? Infinity))
   return <section className="results-card" role="tabpanel" aria-label="Algorithm comparison">
     <Header icon="chart" title="Algorithm comparison" subtitle="Compare feasibility, solution quality, and runtime across every solver." />
-    <div className="comparison-table-scroll"><table className="comparison-table">
+    <div className="comparison-table-scroll results-scroll" role="region" aria-label="Solver comparison table" tabIndex={0}><table className="comparison-table">
       <thead><tr><th>Solver</th><th>Type</th><th>Status</th><th>Feasibility</th><th>Hard violations</th>
         <th><button onClick={() => setSort('cost')}>Soft cost</button></th><th><button onClick={() => setSort('runtime')}>Runtime</button></th><th>Scheduled exams</th></tr></thead>
       <tbody>{sorted.map(run => {
@@ -291,23 +292,25 @@ function RuntimeBarChart({ runs }: { runs: SolverRun[] }) {
     label: isValidRun(run) ? formatRuntime(run.elapsed_ms) : 'N/A',
     color: '#537B70',
   }))
-  return <section className="metric-chart runtime-bar-chart">
+  return <section className="metric-chart">
     <h3>Runtime per solver</h3>
-    <div className="runtime-chart-canvas">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 28, right: 24, bottom: 12, left: 8 }}>
-          <CartesianGrid vertical={false} stroke="#eef1ef" />
-          <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#5c6b64', fontSize: 12 }} />
-          <YAxis axisLine={false} tickLine={false} width={52} tick={{ fill: '#8a978f', fontSize: 11 }}
-            tickFormatter={value => formatRuntime(Number(value))} />
-          <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => [formatRuntime(Number(value)), 'Runtime']}
-            contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
-          <Bar dataKey="runtime" radius={[6, 6, 0, 0]} maxBarSize={72} isAnimationActive={false}>
-            {data.map(item => <Cell key={item.name} fill={item.color} />)}
-            <LabelList dataKey="label" position="top" fill="#1c2b25" fontSize={12} fontWeight={600} />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="results-scroll" role="region" aria-label="Runtime chart" tabIndex={0}>
+      <div className="runtime-chart-canvas">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 28, right: 24, bottom: 12, left: 8 }}>
+            <CartesianGrid vertical={false} stroke="#eef1ef" />
+            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#5c6b64', fontSize: 12 }} />
+            <YAxis axisLine={false} tickLine={false} width={52} tick={{ fill: '#8a978f', fontSize: 11 }}
+              tickFormatter={value => formatRuntime(Number(value))} />
+            <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => [formatRuntime(Number(value)), 'Runtime']}
+              contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
+            <Bar dataKey="runtime" radius={[6, 6, 0, 0]} maxBarSize={72} isAnimationActive={false}>
+              {data.map(item => <Cell key={item.name} fill={item.color} />)}
+              <LabelList dataKey="label" position="top" fill="#1c2b25" fontSize={12} fontWeight={600} />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   </section>
 }
@@ -441,7 +444,7 @@ function QuantumPanel({ runs, draft, selectedMethod: selectedMethodFromResults, 
       <div className="quantum-noise-runner">
         <div className="quantum-noise-heading"><strong>Noisy simulation</strong>
           <span>Choose a Qiskit Aer noise model and error rate, then compare it with the ideal run.</span></div>
-        <fieldset className={`quantum-noise-controls${selectedNoiseSettings.model === 'readout' ? ' no-readout' : ''}`}
+        <fieldset className="quantum-noise-controls"
           disabled={noiseExperiment?.state === 'running'}>
           <div className="quantum-noise-model"><span>Noise model</span>
             <Dropdown label="Noise model" value={selectedNoiseSettings.model} placeholder="Choose a noise model"
@@ -511,26 +514,28 @@ function PairedMeasurementChart({ idealCounts, noisyCounts, settings }: {
     <p>Comparing the noisy run's top ten states with their matching ideal counts using {noiseModelLabels[settings.model].toLowerCase()} noise at {formatNoiseRate(settings.errorRate)}
       {settings.model !== 'readout' && settings.readoutError > 0
         ? ` plus ${formatNoiseRate(settings.readoutError)} readout error` : ''}.</p>
-    <div className="measurement-chart-canvas">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} barGap={3} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
-          <CartesianGrid vertical={false} stroke="#eef1ef" />
-          <XAxis dataKey="state" axisLine={false} tickLine={false}
-            tick={{ fill: '#5c6b64', fontSize: 11, fontFamily: 'monospace' }} />
-          <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={44}
-            tick={{ fill: '#8a978f', fontSize: 11 }} />
-          <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => Number(value).toLocaleString()}
-            labelFormatter={label => `State ${label}`}
-            contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
-          <Legend verticalAlign="top" align="right" iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />
-          <Bar dataKey="ideal" name="Ideal" fill="#31572C" radius={[5, 5, 0, 0]} maxBarSize={36} isAnimationActive={false}>
-            <LabelList dataKey="ideal" position="top" fill="#31572C" fontSize={10.5} fontWeight={600} />
-          </Bar>
-          <Bar dataKey="noisy" name="Noisy" fill="#90A955" radius={[5, 5, 0, 0]} maxBarSize={36} isAnimationActive={false}>
-            <LabelList dataKey="noisy" position="top" fill="#667A3D" fontSize={10.5} fontWeight={600} />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="results-scroll" role="region" aria-label="Ideal and noisy measurement chart" tabIndex={0}>
+      <div className="measurement-chart-canvas">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} barGap={3} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
+            <CartesianGrid vertical={false} stroke="#eef1ef" />
+            <XAxis dataKey="state" axisLine={false} tickLine={false}
+              tick={{ fill: '#5c6b64', fontSize: 11, fontFamily: 'monospace' }} />
+            <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={44}
+              tick={{ fill: '#8a978f', fontSize: 11 }} />
+            <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => Number(value).toLocaleString()}
+              labelFormatter={label => `State ${label}`}
+              contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
+            <Legend verticalAlign="top" align="right" iconType="square" iconSize={10} wrapperStyle={{ fontSize: 12 }} />
+            <Bar dataKey="ideal" name="Ideal" fill="#31572C" radius={[5, 5, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+              <LabelList dataKey="ideal" position="top" fill="#31572C" fontSize={10.5} fontWeight={600} />
+            </Bar>
+            <Bar dataKey="noisy" name="Noisy" fill="#90A955" radius={[5, 5, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+              <LabelList dataKey="noisy" position="top" fill="#667A3D" fontSize={10.5} fontWeight={600} />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   </section>
 }
@@ -547,22 +552,24 @@ function MeasurementChart({ counts, title = 'Final measurement distribution',
   return <section className={`measurement-chart ${className}`}>
     <h3>{title}</h3>
     <p>{description}</p>
-    <div className="measurement-chart-canvas">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
-          <CartesianGrid vertical={false} stroke="#eef1ef" />
-          <XAxis dataKey="state" axisLine={false} tickLine={false}
-            tick={{ fill: '#5c6b64', fontSize: 11, fontFamily: 'monospace' }} />
-          <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={44}
-            tick={{ fill: '#8a978f', fontSize: 11 }} />
-          <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => [Number(value).toLocaleString(), 'Measurements']}
-            labelFormatter={label => `State ${label}`}
-            contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
-          <Bar dataKey="count" fill="#537B70" radius={[6, 6, 0, 0]} maxBarSize={68} isAnimationActive={false}>
-            <LabelList dataKey="count" position="top" fill="#1c2b25" fontSize={11} fontWeight={600} />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+    <div className="results-scroll" role="region" aria-label={title} tabIndex={0}>
+      <div className="measurement-chart-canvas">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 26, right: 18, bottom: 12, left: 4 }}>
+            <CartesianGrid vertical={false} stroke="#eef1ef" />
+            <XAxis dataKey="state" axisLine={false} tickLine={false}
+              tick={{ fill: '#5c6b64', fontSize: 11, fontFamily: 'monospace' }} />
+            <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={44}
+              tick={{ fill: '#8a978f', fontSize: 11 }} />
+            <Tooltip cursor={{ fill: '#f3f6f4' }} formatter={value => [Number(value).toLocaleString(), 'Measurements']}
+              labelFormatter={label => `State ${label}`}
+              contentStyle={{ border: '1px solid #e4e8e5', borderRadius: 10, fontFamily: 'inherit', fontSize: 12 }} />
+            <Bar dataKey="count" fill="#537B70" radius={[6, 6, 0, 0]} maxBarSize={68} isAnimationActive={false}>
+              <LabelList dataKey="count" position="top" fill="#1c2b25" fontSize={11} fontWeight={600} />
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </div>
   </section>
 }
