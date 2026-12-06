@@ -15,6 +15,7 @@ import sys
 from time import perf_counter
 
 from backend.core.case import SchedulingCase
+from backend.core.result import ExamAssignment
 from backend.core.scoring import score_soft_constraints
 from backend.core.validation import validate_timetable
 from backend.solvers.classical.brute_force import solve_brute_force
@@ -389,13 +390,17 @@ def show_histograms(histograms: list[dict], *, seed: int, top: int = 6) -> None:
     _display_figure(figure)
 
 
-def show_depth_histograms(evaluation: Evaluation, *, seed: int) -> None:
+def show_depth_histograms(evaluation: Evaluation, *, seed: int, top: int | None = None) -> None:
     """Compare observed bitstrings at both depths on the same bitstring axis."""
     from IPython.display import Markdown, display
     from matplotlib.figure import Figure
     from matplotlib.patches import Patch
 
     labels = ("QAOA p=1", "QAOA p=2")
+    if top is not None:
+        _show_ranked_histogram(evaluation, seed=seed, top=top, method="QAOA", labels=labels)
+        return
+
     counts = {(item["seed"], item["condition"]): {
         key: value for key, value in item["measurement_counts"].items() if value > 0
     }
@@ -440,6 +445,154 @@ def show_depth_histograms(evaluation: Evaluation, *, seed: int) -> None:
     axes[-1].set(xlabel=f"Bitstring index (0 = {'0' * width}, {2 ** width - 1} = {'1' * width})",
                  xlim=(-1, 2 ** width))
     _display_figure(figure)
+
+
+def show_noise_histograms(evaluation: Evaluation, *, seed: int, top: int = 20) -> None:
+    """Compare readout-error conditions in one histogram per quantum solver."""
+    labels = tuple(evaluation.metadata["conditions"])
+    for method in QUANTUM_SOLVERS:
+        _show_ranked_histogram(evaluation, seed=seed, top=top, method=method, labels=labels)
+
+
+def show_noise_feasible_rates(evaluation: Evaluation) -> None:
+    """Plot the measured median feasible-shot rate against readout error."""
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import PercentFormatter
+
+    conditions = evaluation.metadata["conditions"]
+    rates = {
+        label: settings["quantum_settings"]["QAOA"]["noise"]["error_rate"] * 100
+        for label, settings in conditions.items()
+    }
+    summaries = evaluation.summary()
+    figure = Figure(figsize=(8.4, 4.5), layout="constrained")
+    axis = figure.subplots()
+    for method, color, marker in (("QAOA", "#356fb9", "o"), ("VQE", "#25804e", "s")):
+        points = sorted((rates[row["condition"]], row["valid_pct"]) for row in summaries
+                        if row["method"] == method)
+        x, y = zip(*points)
+        axis.plot(x, y, marker=marker, color=color, linewidth=2, label=method)
+        for rate, share in points:
+            axis.annotate(f"{share:.2f}%", (rate, share), xytext=(0, 8),
+                          textcoords="offset points", ha="center", color=color, fontsize=9)
+    axis.set_xticks(sorted(rates.values()))
+    axis.xaxis.set_major_formatter(PercentFormatter(xmax=100, decimals=0))
+    axis.yaxis.set_major_formatter(PercentFormatter(xmax=100, decimals=0))
+    axis.set(title="Effect of readout error on feasible-shot rate",
+             xlabel="Readout error per bit", ylabel="Median feasible shots", ylim=(0, 40))
+    axis.margins(x=0.09)
+    axis.grid(axis="y", linestyle="--", alpha=0.25)
+    axis.legend(frameon=False, loc="lower left")
+    _display_figure(figure)
+
+
+def show_readout_flip_probabilities(problem: Scenario) -> None:
+    """Plot expected readout changes when the input bitstring is fixed."""
+    from matplotlib.figure import Figure
+    from matplotlib.ticker import PercentFormatter
+
+    bit_counts = {item.fixture["qubits"] for item in problem.conditions.values()}
+    if len(bit_counts) != 1:
+        raise ValueError("Use the same bitstring length at every readout setting.")
+    bits = bit_counts.pop()
+    rates = [item.options["readout_error_rate"] for item in problem.conditions.values()]
+    no_flips = [(1 - rate) ** bits for rate in rates]
+    one_flip = [bits * rate * (1 - rate) ** (bits - 1) for rate in rates]
+    multiple_flips = [max(0.0, 1 - none - one) for none, one in zip(no_flips, one_flip)]
+
+    figure = Figure(figsize=(8.4, 4.3), layout="constrained")
+    axis = figure.subplots()
+    positions = range(len(rates))
+    for offset, values, label, color in zip(
+        (-1, 0, 1), (no_flips, one_flip, multiple_flips),
+        ("0 flipped bits", "1 flipped bit", "2+ flipped bits"),
+        ("#607785", "#087d76", "#b74a08"),
+    ):
+        bars = axis.bar([index + offset * 0.24 for index in positions], values, 0.24,
+                        label=label, color=color, zorder=2)
+        axis.bar_label(bars, labels=[f"{value:.1%}" for value in values], padding=3, fontsize=9)
+    axis.set_xticks(positions, [f"{rate:.0%}" for rate in rates])
+    axis.set(title=f"Expected readout changes for a fixed {bits}-bit string",
+             xlabel="Readout error per bit", ylabel="Expected probability", ylim=(0, 1.13))
+    axis.yaxis.set_major_formatter(PercentFormatter(xmax=1))
+    axis.grid(axis="y", alpha=0.22)
+    axis.legend(frameon=False)
+    _display_figure(figure)
+
+
+def _show_ranked_histogram(evaluation, *, seed, top, method, labels):
+    from IPython.display import Markdown, display
+    from matplotlib.figure import Figure
+    from matplotlib.patches import Patch
+
+    counts = {
+        item["condition"]: {key: value for key, value in item["measurement_counts"].items() if value > 0}
+        for item in evaluation.histograms
+        if item["method"] == method and item["seed"] == seed
+    }
+    if any(label not in counts for label in labels):
+        raise ValueError(f"{method} seed {seed} needs measurements in every condition.")
+
+    selected = {}
+    for row in evaluation.records:
+        if row["method"] != method or row["seed"] != seed or not row["assignments"]:
+            continue
+        label = row["condition"]
+        case = SchedulingCase.model_validate(evaluation.metadata["conditions"][label]["case"])
+        assignments = [ExamAssignment.model_validate(item) for item in row["assignments"]]
+        bits = build_one_hot_encoding(case).encode(assignments)
+        selected[label] = "".join(map(str, bits))
+
+    returned = set(selected.values())
+    if top < max(1, len(returned)):
+        raise ValueError("Choose enough rows to show every returned timetable.")
+    measured = set().union(*(counts[label].keys() for label in labels))
+    ranked = sorted(measured, key=lambda key: (-max(counts[label].get(key, 0) for label in labels), key))
+    others = [key for key in ranked if key not in returned][:top - len(returned)]
+    included = returned | set(others)
+    bitstrings = [key for key in ranked if key in included]
+
+    figure = Figure(figsize=(max(8, 0.50 * len(bitstrings) + 1.5), 5.2), layout="constrained")
+    figure.suptitle(f"{method}: most frequent and returned bitstrings · seed {seed}")
+    axis = figure.subplots()
+    positions = range(len(bitstrings))
+    highlight = "#b74a08"
+    colors = ("#607785", "#087d76", "#67619b")
+    width = 0.76 / len(labels)
+    for index, (label, color) in enumerate(zip(labels, colors)):
+        offset = (index - (len(labels) - 1) / 2) * width
+        axis.bar(
+            [position + offset for position in positions],
+            [counts[label].get(key, 0) for key in bitstrings], width,
+            color=[highlight if key == selected.get(label) else color for key in bitstrings],
+            zorder=2,
+        )
+    axis.set_xticks(positions, bitstrings, rotation=55, ha="right", fontfamily="monospace")
+    for key, tick in zip(bitstrings, axis.get_xticklabels()):
+        if key in returned:
+            tick.set_color(highlight)
+            tick.set_fontweight("bold")
+    axis.set(xlabel="Measured bitstring", ylabel="Shot count")
+    axis.grid(axis="y", alpha=0.22)
+    bar_positions = ("left", "right") if len(labels) == 2 else ("left", "center", "right")
+    handles = [Patch(color=color, label=f"{label} ({position})")
+               for label, color, position in zip(labels, colors, bar_positions)]
+    handles.append(Patch(color=highlight, label="Returned timetable"))
+    axis.legend(handles=handles, loc="lower right", bbox_to_anchor=(1, 1.01),
+                ncols=len(handles), frameon=False)
+    _display_figure(figure)
+
+    table = [f"**{method} returned timetables**", "",
+             "| Condition | Returned bitstring | Shots | Share of shots |", "|---|---|---:|---:|"]
+    for label in labels:
+        key = selected.get(label)
+        if key is None:
+            table.append(f"| {label} | No valid timetable returned | — | — |")
+        else:
+            hits = counts[label][key]
+            share = hits / sum(counts[label].values())
+            table.append(f"| {label} | `{key}` | {hits:,} | {share:.2%} |")
+    display(Markdown("\n".join(table)))
 
 
 def _display_figure(figure) -> None:

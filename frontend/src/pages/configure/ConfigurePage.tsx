@@ -1,4 +1,4 @@
-import { LimitBadge, SectionCard } from '@/components/ui'
+import { Dropdown, LimitBadge, SectionCard } from '@/components/ui'
 import { SummaryPanel } from './components/SummaryPanel'
 import { withAvailability } from './utils/draft'
 import type { ValidationState } from './utils/validation'
@@ -8,6 +8,7 @@ import { PreferencesEditor } from './components/Preferences'
 import { AvailabilityEditor, RoomsEditor, TeacherAvailabilityEditor } from './components/Resources'
 import { Directory, SessionsEditor } from './components/Sessions'
 import { V1_LIMITS } from './utils/limits'
+import { testDraft, type TestQubitCount } from './utils/defaults'
 
 type UpdateDraft = (transform: (current: Draft) => Draft) => void
 
@@ -27,10 +28,18 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
     subject.sessions.map(session => session.teacherId).filter(Boolean)))
   const assignedTeachers = draft.teachers.filter(teacher => assignedTeacherIds.has(teacher.id))
   return <>
-    <header className="page-heading">
-      <h1>Configure scheduling problem</h1>
-      <p className="intro">Define examination sessions and available resources. The optimizer will assign rooms and timeslots for you.</p>
-      {storageUnavailable && <p className="issue" role="status">Local saving unavailable</p>}
+    <header className="page-heading configure-page-heading">
+      <div>
+        <h1>Configure scheduling problem</h1>
+        <p className="intro">Define examination sessions and available resources. The optimizer will assign rooms and timeslots for you.</p>
+        {storageUnavailable && <p className="issue" role="status">Local saving unavailable</p>}
+      </div>
+      <Dropdown label="Load test case" value="" placeholder="Test case" emptyMessage="No test cases available."
+        className="test-case-dropdown"
+        options={([8, 12, 16] as TestQubitCount[]).map(qubits => ({
+          value: String(qubits), label: `Test with ${qubits} qubits`,
+        }))}
+        onChange={value => update(() => testDraft(Number(value) as TestQubitCount))} />
     </header>
     <div className="configure-grid">
       <div className="configure-sections">

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Workspace } from '@/components/layout/Workspace'
 import { ConfigurePage } from '@/pages/configure/ConfigurePage'
-import { exampleDraft, storageKey } from '@/pages/configure/utils/defaults'
+import { emptyDraft, storageKey } from '@/pages/configure/utils/defaults'
 import { validate } from '@/pages/configure/utils/validation'
 import { GeneratePage } from '@/pages/generate/GeneratePage'
 import { ResultsPage } from '@/pages/results/ResultsPage'
@@ -30,9 +30,9 @@ function readDraft(): Draft {
       }
     }
   } catch {
-    return exampleDraft()
+    return emptyDraft()
   }
-  return exampleDraft()
+  return emptyDraft()
 }
 
 export function App() {

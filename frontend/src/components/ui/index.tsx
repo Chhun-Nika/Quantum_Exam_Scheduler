@@ -61,13 +61,13 @@ export function Button({ variant = 'secondary', className = '', type = 'button',
 
 export type DropdownOption = { value: string; label: string; disabled?: boolean }
 
-export function Dropdown({ label, value, placeholder, emptyMessage, options, onChange }: {
+export function Dropdown({ label, value, placeholder, emptyMessage, options, className = '', onChange }: {
   label: string; value: string; placeholder: string; emptyMessage: string;
-  options: DropdownOption[]; onChange: (value: string) => void
+  options: DropdownOption[]; className?: string; onChange: (value: string) => void
 }) {
   const selected = options.find(option => option.value === value)
   return <MenuPrimitive.Root>
-    <MenuPrimitive.Trigger className="dropdown-trigger" aria-label={label}>
+    <MenuPrimitive.Trigger className={`dropdown-trigger ${className}`} aria-label={label}>
       <span className={selected ? '' : 'dropdown-placeholder'}>{selected?.label ?? placeholder}</span>
       <Icon name="down" size={16} />
     </MenuPrimitive.Trigger>

@@ -162,6 +162,9 @@ summary::marker { content: ""; }
 .page-heading { margin-bottom: 26px; }
 .page-heading h1 { font-size: clamp(1.5rem, 2.2vw, 1.875rem); letter-spacing: -.025em; }
 .page-heading .intro { max-width: none; }
+.configure-page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.configure-page-heading > div { min-width: 0; }
+.dropdown-trigger.test-case-dropdown { width: 170px; flex: 0 0 auto; font-size: 13.5px; font-weight: 600; color: #1b5e45; }
 .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--link); text-transform: uppercase; letter-spacing: .12em; font-weight: 680; }
 h1 { margin-top: 9px; font-size: clamp(2.1rem, 3.6vw, 3.5rem); line-height: 1.1; font-weight: 620; letter-spacing: -.04em; }
 .intro { color: var(--muted); font-size: 15px; margin-top: 9px; max-width: 68ch; }
@@ -979,6 +982,8 @@ input[aria-invalid="true"]:focus { border-color: #c65d4f; box-shadow: inset 0 0 
   .case-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 520px) {
+  .configure-page-heading { flex-direction: column; }
+  .dropdown-trigger.test-case-dropdown { width: 100%; }
   .section-card { padding: 12px; }
   .section-header { gap: 6px; }
   .section-limits { grid-column: 2 / 4; max-width: none; justify-content: flex-start; }
