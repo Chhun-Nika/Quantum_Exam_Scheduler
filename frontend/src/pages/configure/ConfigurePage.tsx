@@ -8,7 +8,7 @@ import { PreferencesEditor } from './components/Preferences'
 import { AvailabilityEditor, RoomsEditor, TeacherAvailabilityEditor } from './components/Resources'
 import { Directory, SessionsEditor } from './components/Sessions'
 import { V1_LIMITS } from './utils/limits'
-import { testDraft, type TestQubitCount } from './utils/defaults'
+import { testDraft, testQubitCounts } from './utils/defaults'
 
 type UpdateDraft = (transform: (current: Draft) => Draft) => void
 
@@ -34,12 +34,15 @@ export function ConfigurePage({ draft, state, storageUnavailable, pending, error
         <p className="intro">Define examination sessions and available resources. The optimizer will assign rooms and timeslots for you.</p>
         {storageUnavailable && <p className="issue" role="status">Local saving unavailable</p>}
       </div>
-      <Dropdown label="Load test case" value="" placeholder="Test case" emptyMessage="No test cases available."
+      <Dropdown label="Test" value="" placeholder="Test" emptyMessage="No test cases available."
         className="test-case-dropdown"
-        options={([8, 12, 16] as TestQubitCount[]).map(qubits => ({
-          value: String(qubits), label: `Test with ${qubits} qubits`,
+        options={testQubitCounts.map(qubits => ({
+          value: String(qubits), label: `${qubits} qubits`,
         }))}
-        onChange={value => update(() => testDraft(Number(value) as TestQubitCount))} />
+        onChange={value => {
+          const qubits = testQubitCounts.find(count => String(count) === value)
+          if (qubits !== undefined) update(() => testDraft(qubits))
+        }} />
     </header>
     <div className="configure-grid">
       <div className="configure-sections">

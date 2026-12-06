@@ -1,7 +1,12 @@
-import type { Draft } from '@/models/scheduling'
+import demo8 from '../../../../../data/optimization-demo.json'
+import demo12 from '../../../../../data/optimization-demo-12qubit.json'
+import demo16 from '../../../../../data/optimization-demo-16qubit.json'
+import type { Draft, Weekday } from '@/models/scheduling'
 
 export const storageKey = 'qsched-configure-v4'
-export type TestQubitCount = 8 | 12 | 16
+export const testQubitCounts = [8, 12, 16] as const
+type TestQubitCount = typeof testQubitCounts[number]
+const testCases = { 8: demo8, 12: demo12, 16: demo16 }
 
 const emptyPreferences = () => ({
   s1: { enabled: false, weight: 0, lastWeight: 5 },
@@ -21,36 +26,42 @@ export function emptyDraft(): Draft {
 }
 
 export function testDraft(qubits: TestQubitCount): Draft {
-  const sessionCount = qubits / 4
+  const testCase = testCases[qubits]
+  const days = new Map<Weekday, Draft['availability'][number]>()
+  for (const slot of testCase.slots) {
+    const day = slot.day as Weekday
+    const availability = days.get(day) ?? { day, timeslots: [] }
+    availability.timeslots.push({ id: slot.id, start: slot.start_time, end: slot.end_time })
+    days.set(day, availability)
+  }
   return {
-    subjects: Array.from({ length: sessionCount }, (_, index) => {
-      const number = index + 1
-      return {
-        id: `TEST_SUBJECT_${number}`,
-        name: `Test Subject ${number}`,
-        code: `TEST-${number}`,
-        sessions: [{ id: `TEST_EXAM_${number}`, groupIds: [`G${number}`], teacherId: `T${number}` }],
-      }
-    }),
-    teachers: Array.from({ length: sessionCount }, (_, index) => ({
-      id: `T${index + 1}`,
+    subjects: testCase.exams.map(exam => ({
+      id: exam.id,
+      name: exam.subject,
+      code: exam.id,
+      sessions: [{ id: exam.id, groupIds: [...exam.student_group_ids], teacherId: exam.teacher_id }],
+    })),
+    teachers: testCase.teachers.map((teacher, index) => ({
+      id: teacher.id,
       name: `Teacher ${index + 1}`,
-      preferredSlotIds: [],
+      preferredSlotIds: [...teacher.preferred_slot_ids],
       availableSlotIds: null,
     })),
-    groups: Array.from({ length: sessionCount }, (_, index) => ({
-      id: `G${index + 1}`,
+    groups: testCase.student_groups.map((group, index) => ({
+      id: group.id,
       name: `Group ${index + 1}`,
-      students: 20,
+      students: group.student_count,
     })),
-    rooms: [
-      { id: 'R1', name: 'Room 1', capacity: 40 },
-      { id: 'R2', name: 'Room 2', capacity: 40 },
-    ],
-    availability: [{ day: 'mon', timeslots: [
-      { id: 'MON_09', start: '09:00', end: '11:00' },
-      { id: 'MON_13', start: '13:00', end: '15:00' },
-    ] }],
-    preferences: emptyPreferences(),
+    rooms: testCase.rooms.map((room, index) => ({
+      id: room.id,
+      name: `Room ${index + 1}`,
+      capacity: room.capacity,
+    })),
+    availability: [...days.values()],
+    preferences: {
+      s1: { ...testCase.soft_objectives.s1 },
+      s2: { ...testCase.soft_objectives.s2 },
+      s3: { ...testCase.soft_objectives.s3 },
+    },
   }
 }
