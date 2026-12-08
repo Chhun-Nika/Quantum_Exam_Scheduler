@@ -44,3 +44,13 @@ uv run --no-sync python -m experiments.run_brute_force data/optimization-demo.js
 ```
 
 Each runner prints a JSON solver result with the timetable, score, proof status, and runtime. CP-SAT runs without a deadline by default. Use `--timeout SECONDS` to set an explicit search limit for an experiment.
+
+## AI Acknowledgement
+
+The students acknowledge the use of ChatGPT (GPT-5) to explain research concepts, mathematical formulations, and algorithm logic, as well as improve report grammar, sentence structure, and clarity. The prompts used include “What is the ansatz layer?”, “What is optimal run and valid run?”, does CP-SAT give the optimal or feasible? can u give an example of the difference between feasible and optimal to clarify my previous understanding? and “What is the difference between using the default value of soft constraint and resize?” The outputs were used to improve theoretical understanding and support report preparation.
+
+For the code, AI assisted with code generation, debugging, troubleshooting, and automated testing. The students independently determined the algorithm selection, problem formulation, scheduling constraints, and implementation design based on the reviewed literature. The students reviewed the generated code to understand its functionality and underlying logic.
+
+For the experiments, the students independently defined the objectives, methodology, scenarios, and evaluation metrics. AI provided technical assistance in experiment execution, result collection, and visualization. The interpretation of results, comparative analysis, and final conclusions were independently conducted by the students.
+
+While the students acknowledge the usage of AI, the students maintain that they, **Ms, Chhun Nika,and Ms, Kon Sotheara**, are responsible for the research direction, technical decisions, experimental findings, and final content of this work, in accordance with CADT policies. Each student is responsible for understanding and independently demonstrating their technical contributions.
