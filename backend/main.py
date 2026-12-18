@@ -11,7 +11,7 @@ from backend.api.schedules import comparison_jobs, router as schedules_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    """Start the local queue or validate the shared Redis connection."""
+    """Run one comparison worker for the lifetime of this API process."""
     comparison_jobs.start()
     try:
         yield

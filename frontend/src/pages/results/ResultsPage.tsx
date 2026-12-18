@@ -387,7 +387,7 @@ function QuantumPanel({ runs, draft, selectedMethod: selectedMethodFromResults, 
       while (job.state === 'queued' || job.state === 'running') {
         const run = job.runs.find(item => item.method === method)
         setNoiseExperiments(current => ({ ...current, [method]: { state: 'running', run } }))
-        await new Promise(resolve => window.setTimeout(resolve, 2000))
+        await new Promise(resolve => window.setTimeout(resolve, 1000))
         if (controller.signal.aborted) return
         job = await getComparison(job.job_id, controller.signal)
       }
@@ -622,7 +622,7 @@ export function ResultsPage({ response, draft, onUpdate, onBack, onConfigure }: 
         setPollError('')
         onUpdate(updated)
         if (updated.state === 'queued' || updated.state === 'running') {
-          timer = window.setTimeout(() => void poll(), 2000)
+          timer = window.setTimeout(() => void poll(), 1000)
         }
       } catch (failure) {
         if (!controller.signal.aborted && !stopped) {

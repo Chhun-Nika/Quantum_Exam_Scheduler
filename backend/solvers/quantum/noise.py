@@ -1,10 +1,9 @@
 """Selectable, bounded Aer noise models for controlled quantum experiments."""
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
-if TYPE_CHECKING:
-    from qiskit_aer.noise import NoiseModel
+from qiskit_aer.noise import NoiseModel, ReadoutError, depolarizing_error, pauli_error
 
 NoiseModelName = Literal["depolarizing", "bit_flip", "phase_flip", "readout"]
 MAX_ERROR_RATE = 0.05
@@ -33,9 +32,7 @@ class AerNoiseConfig:
             if not isinstance(value, (int, float)) or not 0 <= value <= MAX_ERROR_RATE:
                 raise ValueError(f"{name} must be a probability between 0 and {MAX_ERROR_RATE}")
 
-    def build_model(self) -> "NoiseModel":
-        from qiskit_aer.noise import ReadoutError, NoiseModel, depolarizing_error, pauli_error
-
+    def build_model(self) -> NoiseModel:
         noise_model = NoiseModel()
         if self.error_rate and self.model != "readout":
             if self.model == "depolarizing":

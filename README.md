@@ -34,20 +34,6 @@ npm --prefix frontend run build
 
 FastAPI provides `GET /api/health`, `GET /api/cases/example`, `POST /api/schedules/eligibility`, and `POST /api/schedules/compare`. For comparison, send the shared case and a `methods` array such as `["cp_sat", "exact_search"]`. Each method has its own run in the response. The [project documentation](docs/README.md) covers solver integration and the comparison experiments.
 
-## Run comparisons with a separate worker
-
-Without `REDIS_URL`, local development keeps using the in-process queue. When `REDIS_URL` is set, the API stores each comparison snapshot and queue item in Redis, and a separate worker runs the selected methods sequentially. Both processes must use the same Redis URL.
-
-For Render:
-
-1. Create a **Key Value** service in the same region as the API and worker. For queue data, select `noeviction`; enable persistence if job state should survive a Key Value restart. Render's free Key Value plan does not provide persistence.
-2. Add `REDIS_URL` to the existing API service using the Key Value **internal connection URL**.
-3. Create a **Background Worker** from this repository and the same branch as the API. Use the same build command as the API and set the start command to `uv run --no-sync python -m backend.worker`.
-4. Set the worker's `REDIS_URL` to the same internal connection URL. Keep one worker instance so interrupted-job recovery has a single queue consumer.
-5. Set `CORS_ORIGINS` on the API service to the exact deployed frontend origin, for example `https://qsched.vercel.app` (no trailing slash).
-
-The API remains the public HTTP service. The worker has no public URL. Render Key Value provides Redis-compatible shared storage for the API and worker, and job snapshots expire after seven days.
-
 ## Run the classical solvers directly
 
 From the project directory, pass the same case file to each runner:
