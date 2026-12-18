@@ -1,4 +1,5 @@
 from collections.abc import Awaitable, Callable
+from os import getenv
 from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -143,7 +144,17 @@ router = APIRouter(
     route_class=BoundedScheduleRoute,
     responses={413: {"description": "Schedule request exceeds 1 MiB."}},
 )
-comparison_jobs = ComparisonJobService()
+def _make_comparison_job_service():
+    """Use Redis for shared API/worker jobs when configured; keep local mode simple."""
+    redis_url = getenv("REDIS_URL")
+    if redis_url:
+        from backend.solvers.redis_comparison_queue import RedisComparisonJobService
+
+        return RedisComparisonJobService(redis_url)
+    return ComparisonJobService()
+
+
+comparison_jobs = _make_comparison_job_service()
 
 
 @router.post("/eligibility")
